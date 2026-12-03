@@ -47,8 +47,8 @@ def train_model():
     epochs = 15
     patience = 3
     architecture = "convnext-base"
-    unfreeze_epoch = 3  # Passage au level 2 au debut de l'epoque 4 (0-indexed)
-    use_pos_weight = True  # Mets False si tu veux tester sans pondération
+    unfreeze_epoch = 3  # Passage au level 3 au debut de l'epoque 4 (0-indexed)
+    use_pos_weight = True  # Mettre False = sans pondération
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(

@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Subset
+from torch.utils.data import DataLoader
 from sklearn.manifold import TSNE
 import matplotlib.pyplot as plt
 
@@ -17,7 +17,9 @@ def extract_features(model, loader, device, max_samples=2500):
     with torch.no_grad():
         for images, targets in loader:
             images = images.to(device)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            with torch.amp.autocast(
+                device.type, dtype=torch.bfloat16, enabled=(device.type == "cuda")
+            ):
                 emb = model.extract_embeddings(images)
             embeddings_list.append(emb.float().cpu().numpy())
             targets_list.append(targets.numpy())
@@ -38,12 +40,12 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     architecture = "convnext-base"
     batch_size = 32
+    top_k_legend = 10
 
     _, _, test_ds, all_genres = get_dataloaders(
         json_path="data/dataset_ml.json", batch_size=batch_size
     )
-
-    test_loader = DataLoader(test_ds, batch_size=32, shuffle=False, num_workers=2)
+    test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=2)
 
     model = get_model(
         architecture=architecture,
@@ -52,63 +54,64 @@ def main():
     ).to(device)
     model.load_state_dict(torch.load("./results/best_model.pth", map_location=device))
 
-    # 1. Extraction des embeddings (ex: dimension 1024 pour convnext-base)
     embeddings, targets = extract_features(model, test_loader, device, max_samples=10000)
     print(f"Embeddings extraits : {embeddings.shape}")
 
-    # 2. Projection 2D avec t-SNE
+    n_samples = len(embeddings)
+    perplexity = min(30, max(5, (n_samples - 1) // 3))
+
     tsne = TSNE(
-        n_components=2,
-        perplexity=30,
+        n_components=3,
+        perplexity=perplexity,
         learning_rate="auto",
         init="pca",
         random_state=42,
     )
     coords_2d = tsne.fit_transform(embeddings)
 
-    # 3. Coloration simple : on prend le premier genre actif (ou "Other" si aucun)
-    # En multi-label, une cover peut avoir plusieurs genres : c'est une visualisation indicative
-    genre_indices = np.argmax(targets, axis=1)
     has_any_label = targets.sum(axis=1) > 0
+    genre_indices = np.argmax(targets, axis=1)
+
+    counts_in_subset = targets.sum(axis=0)
+    ranked_indices = np.argsort(counts_in_subset)[::-1]
+    shown_indices = [i for i in ranked_indices[:top_k_legend] if counts_in_subset[i] > 0]
+    shown_set = set(shown_indices)
 
     plt.figure(figsize=(11, 8))
 
-    # Affiche les points sans label en gris clair
-    if np.any(~has_any_label):
+    # Points sans label ou hors top_k en gris clair
+    other_mask = (~has_any_label) | (
+        has_any_label & ~np.isin(genre_indices, list(shown_set))
+    )
+    if np.any(other_mask):
         plt.scatter(
-            coords_2d[~has_any_label, 0],
-            coords_2d[~has_any_label, 1],
+            coords_2d[other_mask, 0],
+            coords_2d[other_mask, 1],
             c="lightgray",
             s=10,
-            alpha=0.4,
-            label="Aucun genre",
+            alpha=0.35,
+            label=f"Autres / Aucun ({int(other_mask.sum())})",
         )
 
-    # Colorie les genres les plus frequents pour garder une legende lisible
-    counts_in_subset = targets.sum(axis=0)
-    top_genre_idx = np.argsort(counts_in_subset)[::-1]
-
-    for idx in top_genre_idx:
-        if counts_in_subset[idx] == 0:
-            continue
+    for idx in shown_indices:
         mask = has_any_label & (genre_indices == idx)
         if np.any(mask):
             plt.scatter(
                 coords_2d[mask, 0],
                 coords_2d[mask, 1],
-                s=14,
+                s=15,
                 alpha=0.75,
-                label=f"{all_genres[idx]} ({int(counts_in_subset[idx])})",
+                label=f"{all_genres[idx]} (plotted={int(mask.sum())}, total={int(counts_in_subset[idx])})",
             )
 
-    plt.title(f"t-SNE des embeddings ({architecture})")
+    plt.title(f"t-SNE des embeddings ({architecture}, perp={perplexity})")
     plt.xlabel("Dimension 1")
     plt.ylabel("Dimension 2")
     plt.legend(bbox_to_anchor=(1.05, 1), loc="upper left", fontsize="small")
     plt.tight_layout()
-    plt.savefig("tsne_covers.png", dpi=200)
+    plt.savefig("./results/tsne_covers.png", dpi=200)
     plt.show()
-    print("Graphique sauvegarde dans tsne_covers.png")
+    print("Graphique sauvegarde dans ./results/tsne_covers.png")
 
 
 if __name__ == "__main__":
