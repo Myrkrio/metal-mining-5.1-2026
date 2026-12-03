@@ -9,6 +9,7 @@ from typing import Any
 
 import requests
 from dotenv import load_dotenv
+from tqdm import tqdm
 
 load_dotenv()
 
@@ -106,29 +107,48 @@ class DiscogsClient:
     ) -> dict[str, dict[str, Any] | None]:
         """
         Fetch Discogs metadata for a list of (artist, album) pairs with optional
-        incremental JSON caching. Keys are formatted as 'artist|||album'.
+        incremental JSON caching and a single-line live progress bar.
         """
         results: dict[str, dict[str, Any] | None] = {}
         if cache_path and os.path.exists(cache_path):
             with open(cache_path, "r", encoding="utf-8") as f:
                 results = json.load(f)
 
-        processed_since_save = 0
-        for artist, album in items:
-            key = f"{artist}|||{album}"
-            if key in results:
-                continue
+        pending = [(a, b) for a, b in items if f"{a}|||{b}" not in results]
+        found = sum(1 for v in results.values() if v is not None)
+        missing = sum(1 for v in results.values() if v is None)
+        errors = 0
 
+        if not pending:
+            print(f"Cache déjà complet ({len(results)} albums, {found} trouvés).")
+            return results
+
+        processed_since_save = 0
+        progress = tqdm(pending, desc="Discogs", unit="album")
+        for artist, album in progress:
+            key = f"{artist}|||{album}"
             try:
-                results[key] = self.search_album(artist, album)
-            except requests.RequestException as exc:
-                print(f"[WARN] Failed for {artist} - {album}: {exc}")
+                info = self.search_album(artist, album)
+                results[key] = info
+                if info is not None:
+                    found += 1
+                else:
+                    missing += 1
+            except requests.RequestException:
                 results[key] = None
+                errors += 1
 
             processed_since_save += 1
             if cache_path and processed_since_save >= save_every:
                 self._save_cache(cache_path, results)
                 processed_since_save = 0
+
+            progress.set_postfix(
+                trouvés=found,
+                absents=missing,
+                erreurs=errors,
+                refresh=False,
+            )
 
         if cache_path:
             self._save_cache(cache_path, results)
@@ -147,10 +167,11 @@ if __name__ == "__main__":
     username = client.check_connection()
     print(f"Connexion à l'API Discogs établie (utilisateur : {username}).")
 
-    '''
     with open("data/dataset_ml.json", "r", encoding="utf-8") as f:
         dataset = json.load(f)
 
-    pairs = [(item["artist"], item["album"]) for item in dataset]
-    client.fetch_batch(pairs, cache_path="data/discogs_raw.json")
-    '''
+    pairs = list({(item["band"], item["album"]) for item in dataset})
+    results = client.fetch_batch(pairs, cache_path="data/discogs_raw.json")
+    found_count = sum(1 for v in results.values() if v is not None)
+    print(f"Terminé : {found_count}/{len(results)} albums trouvés sur Discogs.")
+    

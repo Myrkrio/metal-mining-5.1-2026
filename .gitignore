@@ -14,3 +14,4 @@ data/covers/
 data/bands_genres_cleaned.json
 data/dataset_ml.json
 data/bands_genres.json
+data/discogs_raw.json
