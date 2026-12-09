@@ -66,12 +66,13 @@ def generate_ml_dataset_from_covers(
         })
 
     before_merge_count = len(ml_dataset)
-    ml_dataset, merge_mapping = merge_rare_genres(ml_dataset, threshold_genre="Southern")
-    removed_after_merge = before_merge_count - len(ml_dataset)
+    ml_dataset, merge_report = merge_rare_genres(ml_dataset, min_samples=45, min_ratio=0.004)
+    removed_after_merge = merge_report["dropped_covers"]
 
-    print("\nFusions / suppressions des genres rares (seuil = Southern) :")
-    for src, dst in merge_mapping.items():
+    print(f"\nFusions / suppressions des genres rares (seuil = {merge_report['threshold']} covers) :")
+    for src, dst in merge_report["mapping"].items():
         print(f"  {src:<15} -> {dst if dst else 'SUPPRIMÉ'}")
+
 
     with open(output_json_path, "w", encoding="utf-8") as f:
         json.dump(ml_dataset, f, indent=4, ensure_ascii=False)
