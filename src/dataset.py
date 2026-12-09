@@ -157,15 +157,27 @@ def get_dataloaders(json_path="data/dataset_ml.json", batch_size=32):
 
     train_items, val_items, test_items = stratified_split_items(valid_items, genre_to_idx, random_state=42)
 
-    transform_pipeline = transforms.Compose([
+    # EXP-CV-05 (§II.1 du cahier) : augmentations legeres sur le train uniquement.
+    # Val/test gardent le pipeline d'evaluation historique, a l'identique d'EXP-CV-04.
+    # Pas de flip horizontal : les logos/typographies des pochettes sont un signal.
+    train_transform = transforms.Compose([
+        SquarePad(),
+        transforms.RandomResizedCrop(size=(224, 224), scale=(0.85, 1.0)),
+        transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.02),
+        transforms.RandomAffine(degrees=5, translate=(0.03, 0.03), scale=(0.95, 1.05)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+    ])
+
+    eval_transform = transforms.Compose([
         SquarePad(),
         transforms.Resize((224, 224)),
         transforms.ToTensor(),
         transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
     ])
 
-    train_ds = MetalCoverDataset(train_items, all_genres, transform_pipeline)
-    val_ds = MetalCoverDataset(val_items, all_genres, transform_pipeline)
-    test_ds = MetalCoverDataset(test_items, all_genres, transform_pipeline)
+    train_ds = MetalCoverDataset(train_items, all_genres, train_transform)
+    val_ds = MetalCoverDataset(val_items, all_genres, eval_transform)
+    test_ds = MetalCoverDataset(test_items, all_genres, eval_transform)
 
     return train_ds, val_ds, test_ds, all_genres
