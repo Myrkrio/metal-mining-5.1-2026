@@ -63,7 +63,8 @@ def train_model():
         json_path="data/dataset_ml.json", batch_size=batch_size
     )
 
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=2)
+    # EXP-CV-05 : workers train 2 -> 4 pour absorber les augmentations PIL (infra, pas une variable modele).
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=4)
     val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False, num_workers=2)
 
     num_classes = len(all_genres)
