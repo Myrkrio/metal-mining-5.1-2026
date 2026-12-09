@@ -2,8 +2,10 @@
 Discogs REST API client for fetching album-level genres and styles.
 """
 
+import argparse
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -104,6 +106,8 @@ class DiscogsClient:
         items: list[tuple[str, str]],
         cache_path: str | None = None,
         save_every: int = 25,
+        retry_null: bool = False,
+        dry_run: bool = False,
     ) -> dict[str, dict[str, Any] | None]:
         """
         Fetch Discogs metadata for a list of (artist, album) pairs with optional
@@ -114,13 +118,23 @@ class DiscogsClient:
             with open(cache_path, "r", encoding="utf-8") as f:
                 results = json.load(f)
 
-        pending = [(a, b) for a, b in items if f"{a}|||{b}" not in results]
+        if retry_null:
+            pending = [(a, b) for a, b in items if results.get(f"{a}|||{b}") is None]
+        else:
+            pending = [(a, b) for a, b in items if f"{a}|||{b}" not in results]
+
         found = sum(1 for v in results.values() if v is not None)
         missing = sum(1 for v in results.values() if v is None)
         errors = 0
 
-        if not pending:
-            print(f"Cache déjà complet ({len(results)} albums, {found} trouvés).")
+        est_minutes = (len(pending) * 1.6) / 60
+        print(f"Total albums ciblés   : {len(items)}")
+        print(f"Déjà en cache         : {len(results)} ({found} trouvés, {missing} absents)")
+        print(f"Restants à scraper    : {len(pending)} (~{est_minutes:.0f} min estimées)")
+
+        if dry_run or not pending:
+            if not pending:
+                print("Cache déjà complet, aucune requête nécessaire.")
             return results
 
         processed_since_save = 0
@@ -162,16 +176,102 @@ class DiscogsClient:
             json.dump(data, f, indent=2, ensure_ascii=False)
 
 
+def collect_all_album_pairs(
+    dataset_ml_path: str = "data/dataset_ml.json",
+    covers_dir: str = "data/covers",
+    bands_genres_path: str = "data/bands_genres.json",
+) -> list[tuple[str, str]]:
+    """
+    Collect unique (band, album) pairs from dataset_ml.json and complete with any
+    remaining cover images in data/covers/ (even if absent/null in Metal Archives).
+    """
+    pairs: set[tuple[str, str]] = set()
+    covered_paths: set[str] = set()
+
+    if os.path.exists(dataset_ml_path):
+        with open(dataset_ml_path, "r", encoding="utf-8") as f:
+            dataset = json.load(f)
+        for item in dataset:
+            pairs.add((item["band"], item["album"]))
+            if item.get("cover_path"):
+                covered_paths.add(os.path.abspath(item["cover_path"]))
+
+    normalized_bands: dict[str, str] = {}
+    if os.path.exists(bands_genres_path):
+        with open(bands_genres_path, "r", encoding="utf-8") as f:
+            bands_data = json.load(f)
+        normalized_bands = {
+            re.sub(r'[<>:"/\\|?*]', "_", band): band for band in bands_data
+        }
+
+    if os.path.exists(covers_dir):
+        for filename in os.listdir(covers_dir):
+            if not filename.lower().endswith(".jpg"):
+                continue
+            full_path = os.path.abspath(os.path.join(covers_dir, filename))
+            if full_path in covered_paths:
+                continue
+
+            stem = os.path.splitext(filename)[0]
+            if " - " not in stem:
+                continue
+
+            tokens = stem.split(" - ")
+            band_name = None
+            album_name = None
+            for i in range(1, len(tokens)):
+                cand = " - ".join(tokens[:i]).strip()
+                if cand in normalized_bands:
+                    band_name = normalized_bands[cand]
+                    album_name = " - ".join(tokens[i:]).strip()
+                    break
+
+            if band_name is None:
+                band_name = tokens[0].strip()
+                album_name = " - ".join(tokens[1:]).strip()
+
+            if band_name and album_name:
+                pairs.add((band_name, album_name))
+
+    return sorted(pairs)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Incremental Discogs album metadata scraper.")
+    parser.add_argument(
+        "--cache",
+        default="data/discogs_raw.json",
+        help="Path to Discogs JSON cache (default: data/discogs_raw.json)",
+    )
+    parser.add_argument(
+        "--save-every",
+        type=int,
+        default=25,
+        help="Save cache every N requests (default: 25)",
+    )
+    parser.add_argument(
+        "--retry-null",
+        action="store_true",
+        help="Also retry entries currently stored as null in cache",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show cache vs pending stats without sending search requests",
+    )
+    args = parser.parse_args()
+
     client = DiscogsClient()
     username = client.check_connection()
     print(f"Connexion à l'API Discogs établie (utilisateur : {username}).")
 
-    with open("data/dataset_ml.json", "r", encoding="utf-8") as f:
-        dataset = json.load(f)
-
-    pairs = list({(item["band"], item["album"]) for item in dataset})
-    results = client.fetch_batch(pairs, cache_path="data/discogs_raw.json")
+    pairs = collect_all_album_pairs()
+    results = client.fetch_batch(
+        pairs,
+        cache_path=args.cache,
+        save_every=args.save_every,
+        retry_null=args.retry_null,
+        dry_run=args.dry_run,
+    )
     found_count = sum(1 for v in results.values() if v is not None)
     print(f"Terminé : {found_count}/{len(results)} albums trouvés sur Discogs.")
-    
