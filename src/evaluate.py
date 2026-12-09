@@ -327,6 +327,7 @@ def evaluate_model(
     thresholds_out_path="./results/best_thresholds.json",
     threshold=0.5,
     top_k=15,
+    architecture="convnext-base",
 ):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du périphérique : {device}")
@@ -338,7 +339,7 @@ def evaluate_model(
 
     print(f"Nombre total de classes : {len(all_genres)}")
 
-    model = get_model(architecture="convnext-base", num_classes=len(all_genres)).to(device)
+    model = get_model(architecture=architecture, num_classes=len(all_genres)).to(device)
 
     if not os.path.exists(model_path):
         print(f"Erreur : Aucun poids sauvegardé trouvé à {model_path}.")

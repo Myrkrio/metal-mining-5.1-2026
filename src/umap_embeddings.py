@@ -308,6 +308,7 @@ def plot_umap_2d_and_3d(
     min_dist=0.05,
     metric="cosine",
     random_state=42,
+    architecture="convnext-base",
 ):
     """Calcule les projections UMAP 2D et 3D des embeddings et sauvegarde les visualisations."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -319,7 +320,7 @@ def plot_umap_2d_and_3d(
     _, _, test_ds, all_genres = get_dataloaders(json_path=json_path, batch_size=batch_size)
     test_loader = DataLoader(test_ds, batch_size=batch_size, shuffle=False, num_workers=2)
 
-    model = get_model(architecture="convnext-base", num_classes=len(all_genres)).to(device)
+    model = get_model(architecture=architecture, num_classes=len(all_genres)).to(device)
     state_dict = torch.load(model_path, map_location=device)
     model.load_state_dict(state_dict)
 
