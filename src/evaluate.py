@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from abc import ABC, abstractmethod
 
@@ -11,6 +12,7 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
+    multilabel_confusion_matrix,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -123,72 +125,156 @@ def find_best_thresholds_per_class(
     return best_thresholds
 
 
-def build_multilabel_conditional_matrix_pct(y_true_bin, y_pred_bin, indices):
-    """
-    Calcule une matrice normalisée par ligne (en %) adaptée au multi-label :
-    Pour chaque genre vrai `i` (ligne), quel % d'albums ayant le genre `i`
-    reçoit la prédiction `j` (colonne).
-    - Sur la diagonale (i == j) : Rappel (%) du genre i.
-    - Hors diagonale (i != j) : % de fois où la colonne j est prédite quand la ligne i est vraie.
-    """
-    k = len(indices)
-    mat_pct = np.zeros((k, k), dtype=np.float64)
-
-    for r, g_true in enumerate(indices):
-        true_mask = y_true_bin[:, g_true] == 1
-        n_true = int(true_mask.sum())
-        if n_true == 0:
-            continue
-        for c, g_pred in enumerate(indices):
-            mat_pct[r, c] = (y_pred_bin[true_mask, g_pred] == 1).mean() * 100.0
-
-    return mat_pct
-
-
-def plot_multilabel_conditional_pct(
+def plot_multilabel_mcm_pct(
     y_true_bin,
     y_pred_bin,
     all_genres,
     top_k=15,
     title_suffix="",
-    output_path="./results/confusion_matrix_multilabel_pct_fixed.png",
+    output_path="./results/mcm_multilabel_pct.png",
 ):
-    """Génère une heatmap multi-label en pourcentages sur les Top-K genres les plus fréquents."""
+    """
+    Visualise directement `sklearn.metrics.multilabel_confusion_matrix` en % par classe
+    sur les Top-K genres :
+    - TP (%) = TP / (TP + FN) * 100  (Rappel %)
+    - FN (%) = FN / (TP + FN) * 100  (Vrais positifs ratés %)
+    - FP (%) = FP / (TN + FP) * 100  (Taux de faux positifs %)
+    - TN (%) = TN / (TN + FP) * 100  (Taux de vrais négatifs %)
+    """
+    mcm = multilabel_confusion_matrix(y_true_bin, y_pred_bin)
     supports = y_true_bin.sum(axis=0)
     k = min(top_k, len(all_genres))
     top_indices = np.argsort(supports)[::-1][:k]
-    genre_labels = [all_genres[i] for i in top_indices]
-    y_labels = [f"{all_genres[i]} (n={int(supports[i])})" for i in top_indices]
 
-    mat_pct = build_multilabel_conditional_matrix_pct(y_true_bin, y_pred_bin, top_indices)
+    pct_grid = np.zeros((k, 4), dtype=np.float64)
+    annot_grid = np.empty((k, 4), dtype=object)
+    y_labels = []
 
-    plt.figure(figsize=(12, 9.5))
+    for r, idx in enumerate(top_indices):
+        tn, fp, fn, tp = [int(v) for v in mcm[idx].ravel()]
+        pos_total = tp + fn
+        neg_total = tn + fp
+
+        tp_pct = (tp / pos_total * 100.0) if pos_total > 0 else 0.0
+        fn_pct = (fn / pos_total * 100.0) if pos_total > 0 else 0.0
+        fp_pct = (fp / neg_total * 100.0) if neg_total > 0 else 0.0
+        tn_pct = (tn / neg_total * 100.0) if neg_total > 0 else 0.0
+
+        pct_grid[r] = [tp_pct, fn_pct, fp_pct, tn_pct]
+        annot_grid[r, 0] = f"{tp_pct:.1f}%\n(TP={tp})"
+        annot_grid[r, 1] = f"{fn_pct:.1f}%\n(FN={fn})"
+        annot_grid[r, 2] = f"{fp_pct:.1f}%\n(FP={fp})"
+        annot_grid[r, 3] = f"{tn_pct:.1f}%\n(TN={tn})"
+        y_labels.append(f"{all_genres[idx]} (n={pos_total})")
+
+    col_labels = [
+        "TP / Rappel (%)\n[sur y_true=1]",
+        "FN Ratés (%)\n[sur y_true=1]",
+        "FP Faux Pos. (%)\n[sur y_true=0]",
+        "TN Vrais Nég. (%)\n[sur y_true=0]",
+    ]
+
+    plt.figure(figsize=(11, max(7, 0.55 * k + 2)))
     ax = sns.heatmap(
-        mat_pct,
-        annot=True,
-        fmt=".1f",
-        cmap="YlOrRd",
+        pct_grid,
+        annot=annot_grid,
+        fmt="",
+        cmap="YlGnBu",
         vmin=0.0,
         vmax=100.0,
-        linewidths=0.6,
+        linewidths=0.8,
         linecolor="white",
-        cbar_kws={"label": "% d'albums de la ligne prédits à 1 pour la colonne"},
-        xticklabels=genre_labels,
+        cbar_kws={"label": "Pourcentage (%) dans sa population de référence"},
+        xticklabels=col_labels,
         yticklabels=y_labels,
     )
-    ax.set_xlabel("Genre prédit (seuil binaire)")
-    ax.set_ylabel("Genre vrai présent (n = support réel de la ligne)")
+    ax.set_xlabel("Composantes de multilabel_confusion_matrix ([[TN, FP], [FN, TP]])")
+    ax.set_ylabel("Genre")
     ax.set_title(
-        f"Taux de prédiction (%) par genre réel — Top {k} Genres{title_suffix}\n"
-        "(Diagonale = Rappel % | Hors diagonale = % de co-prédiction sur la population de la ligne)"
+        f"Matrices de Confusion Multi-Label en % (multilabel_confusion_matrix) — Top {k}{title_suffix}"
     )
-    plt.xticks(rotation=35, ha="right")
+    plt.xticks(rotation=0)
     plt.yticks(rotation=0)
     plt.tight_layout()
     plt.savefig(output_path, dpi=300)
     plt.close()
-    print(f"Matrice multi-label (%) sauvegardée sous : {output_path}")
+    print(f"Matrice multilabel_confusion_matrix (%) sauvegardée sous : {output_path}")
 
+
+def plot_mcm_2x2_grid(
+    y_true_bin,
+    y_pred_bin,
+    all_genres,
+    max_classes=12,
+    title_suffix="",
+    output_path="./results/mcm_2x2_grid_pct.png",
+):
+    """
+    Affiche les vraies petites matrices 2x2 (`[[TN, FP], [FN, TP]]`) en % pour les genres principaux.
+    """
+    mcm = multilabel_confusion_matrix(y_true_bin, y_pred_bin)
+    supports = y_true_bin.sum(axis=0)
+    n_show = min(max_classes, len(all_genres))
+    top_indices = np.argsort(supports)[::-1][:n_show]
+
+    cols = 4
+    rows = math.ceil(n_show / cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(3.4 * cols, 2.8 * rows))
+    axes_flat = np.array(axes).reshape(-1)
+
+    for i, ax in enumerate(axes_flat):
+        if i >= n_show:
+            ax.axis("off")
+            continue
+
+        idx = top_indices[i]
+        tn, fp, fn, tp = [int(v) for v in mcm[idx].ravel()]
+        pos_tot = tp + fn
+        neg_tot = tn + fp
+
+        mat_2x2_pct = np.array(
+            [
+                [(tn / neg_tot * 100.0) if neg_tot else 0.0, (fp / neg_tot * 100.0) if neg_tot else 0.0],
+                [(fn / pos_tot * 100.0) if pos_tot else 0.0, (tp / pos_tot * 100.0) if pos_tot else 0.0],
+            ],
+            dtype=np.float64,
+        )
+        labels_2x2 = np.array(
+            [
+                [f"TN {mat_2x2_pct[0, 0]:.1f}%\n({tn})", f"FP {mat_2x2_pct[0, 1]:.1f}%\n({fp})"],
+                [f"FN {mat_2x2_pct[1, 0]:.1f}%\n({fn})", f"TP {mat_2x2_pct[1, 1]:.1f}%\n({tp})"],
+            ]
+        )
+
+        sns.heatmap(
+            mat_2x2_pct,
+            annot=labels_2x2,
+            fmt="",
+            cmap="Blues",
+            vmin=0.0,
+            vmax=100.0,
+            cbar=False,
+            linewidths=0.6,
+            linecolor="white",
+            xticklabels=["Préd 0", "Préd 1"],
+            yticklabels=["Vrai 0", "Vrai 1"],
+            ax=ax,
+            annot_kws={"size": 8},
+        )
+        ax.set_title(f"{all_genres[idx]} (n={pos_tot})", fontsize=9.5, fontweight="bold")
+        ax.tick_params(axis="both", labelsize=7.5)
+
+    fig.suptitle(
+        f"Matrices 2x2 par genre en % ([[TN, FP], [FN, TP]]){title_suffix}",
+        fontsize=11,
+    )
+    out_dir = os.path.dirname(output_path)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
+    fig.savefig(output_path, dpi=200)
+    plt.close(fig)
+    print(f"Grille 2x2 multilabel_confusion_matrix sauvegardée sous : {output_path}")
 
 def plot_metrics_comparison_bars(
     y_true_bin,
@@ -204,7 +290,7 @@ def plot_metrics_comparison_bars(
     """
     supports = y_true_bin.sum(axis=0)
     k = min(top_k, len(all_genres))
-    top_indices = np.argsort(supports)[::-1][:k][::-1]  # Ordre croissant pour affichage de bas en haut
+    top_indices = np.argsort(supports)[::-1][:k][::-1]
 
     genres_lbl = [f"{all_genres[i]} (n={int(supports[i])})" for i in top_indices]
     f1_fix_pct = [f1_score(y_true_bin[:, i], y_pred_fixed[:, i], zero_division=0) * 100.0 for i in top_indices]
@@ -390,14 +476,39 @@ def evaluate_model(
             f"{p_cal:>12.3f} | {r_cal:>11.3f} | {auc_str}"
         )
 
-    # --- 7. Graphiques : matrice conditionnelle (%) au seuil fixe + barres comparatives calibrées ---
-    plot_multilabel_conditional_pct(
+    # --- 7. Graphiques basés sur multilabel_confusion_matrix + barres calibrées ---
+    # --- 7. Graphiques basés sur multilabel_confusion_matrix + barres calibrées ---
+    plot_multilabel_mcm_pct(
         all_targets_ml,
         y_pred_fixed,
         all_genres,
         top_k=top_k,
         title_suffix=f" (seuil={threshold:.2f})",
-        output_path="./results/confusion_matrix_multilabel_pct_fixed.png",
+        output_path="./results/mcm_multilabel_pct_fixed.png",
+    )
+    plot_multilabel_mcm_pct(
+        all_targets_ml,
+        y_pred_calib,
+        all_genres,
+        top_k=top_k,
+        title_suffix=" (seuils calibrés)",
+        output_path="./results/mcm_multilabel_pct_calibrated.png",
+    )
+    plot_mcm_2x2_grid(
+        all_targets_ml,
+        y_pred_fixed,
+        all_genres,
+        max_classes=12,
+        title_suffix=f" (seuil={threshold:.2f})",
+        output_path="./results/mcm_2x2_grid_fixed.png",
+    )
+    plot_mcm_2x2_grid(
+        all_targets_ml,
+        y_pred_calib,
+        all_genres,
+        max_classes=12,
+        title_suffix=" (seuils calibrés)",
+        output_path="./results/mcm_2x2_grid_calibrated.png",
     )
     plot_metrics_comparison_bars(
         all_targets_ml,
