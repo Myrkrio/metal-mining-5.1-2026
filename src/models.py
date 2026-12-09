@@ -134,3 +134,25 @@ def unfreeze_layers(model, architecture="convnext-base", level=1):
 
     else:
         raise ValueError("Niveau de degel inconnu (choisis 1, 2 ou 3).")
+
+
+def unfreeze_last_n_blocks(model, architecture="dinov2-base", n_blocks=4):
+    """EXP-CV-09 : tete + n derniers blocs de l'encodeur degeles (DINOv2 uniquement).
+
+    Les autres parametres du backbone restent geles. n_blocks=1 equivaut
+    au niveau 2 de unfreeze_layers.
+    """
+    if "dinov2" not in architecture.lower():
+        raise ValueError(f"unfreeze_last_n_blocks : DINOv2 uniquement (recu {architecture}).")
+    encoder = model.backbone.encoder
+    layers = getattr(encoder, "layer", None) or getattr(encoder, "layers", None)
+    if layers is None or not (1 <= n_blocks <= len(layers)):
+        raise ValueError(f"n_blocks invalide : {n_blocks}")
+    print(f"Degel des {n_blocks} derniers blocs DINOv2 (+ tete) : blocs {len(layers) - n_blocks + 1}-{len(layers)}.")
+    for p in model.parameters():
+        p.requires_grad = False
+    for p in model.classifier.parameters():
+        p.requires_grad = True
+    for layer in layers[-n_blocks:]:
+        for p in layer.parameters():
+            p.requires_grad = True
