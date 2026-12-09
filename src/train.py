@@ -1,5 +1,3 @@
-from pyexpat import model
-
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -8,6 +6,8 @@ from models import get_model, unfreeze_layers
 from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
 import numpy as np
+
+from asymmetric_loss_multi import AsymmetricLoss
 
 
 def compute_pos_weights(train_ds, device, max_weight=10.0):
@@ -48,7 +48,15 @@ def train_model():
     patience = 3
     architecture = "convnext-base"
     unfreeze_epoch = 3  # Passage au level 3 au debut de l'epoque 4 (0-indexed)
-    use_pos_weight = True  # Mettre False = sans pondération
+
+    # Fonction de perte multi-label, pour comparer les variantes :
+    #   "asymmetric"     -> AsymmetricLoss (genre desequilibre 74x, cf. results/balance_analysis.json)
+    #   "bce"            -> BCEWithLogitsLoss standard (baseline historique)
+    #   "bce_pos_weight" -> BCEWithLogitsLoss avec pos_weight adouci (sqrt, cap 10)
+    loss_type = "asymmetric"
+    gamma_pos = 1.0    # AsymmetricLoss : ponderation des positifs
+    gamma_neg = 4.0    # AsymmetricLoss : ponderation des negatifs
+    clip_neg = 0.05    # AsymmetricLoss : probability shifting des negatifs
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(
@@ -67,11 +75,16 @@ def train_model():
         dropout=0.3,
     ).to(device)
 
-    if use_pos_weight:
+    if loss_type == "asymmetric":
+        criterion = AsymmetricLoss(gamma_pos=gamma_pos, gamma_neg=gamma_neg, clip=clip_neg)
+        print(f"Utilisation d'AsymmetricLoss (gamma_pos={gamma_pos}, gamma_neg={gamma_neg}, clip={clip_neg})")
+    elif loss_type == "bce_pos_weight":
         pos_weight = compute_pos_weights(train_ds, device=device, max_weight=10.0)
         criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+        print("Utilisation de BCEWithLogitsLoss avec pos_weight")
     else:
         criterion = nn.BCEWithLogitsLoss()
+        print("Utilisation de BCEWithLogitsLoss standard (sans ponderation)")
 
     # Level 1 : seule la tete personnalisee est entrainable
     optimizer = build_optimizer(model, lr=1e-4)
