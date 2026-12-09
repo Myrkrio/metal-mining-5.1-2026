@@ -19,3 +19,5 @@ data/dataset_discogs_cleaned.json
 
 results/*
 archives/*
+
+AGENTS.md
