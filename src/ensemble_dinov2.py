@@ -25,14 +25,14 @@ from models import get_model
 
 MEMBERS = [
     (
-        "EXP-CV-07 (bloc 12)",
-        "archives/2026_12_09_results_dinov2_phaseb/best_model_dinov2_phaseb.pth",
-        "archives/2026_12_09_results_dinov2_phaseb/best_thresholds.json",
+        "EXP-CV-19 (bloc 12, dataset_ml)",
+        "archives/2026_12_10_results_dinov2_phaseb_ml_v2/best_model_dinov2_phaseb.pth",
+        "archives/2026_12_10_results_dinov2_phaseb_ml_v2/best_thresholds.json",
     ),
     (
-        "EXP-CV-09 (4 blocs, reference)",
-        "archives/2026_12_09_results_dinov2_4blocks/best_model_dinov2_4blocks.pth",
-        "archives/2026_12_09_results_dinov2_4blocks/best_thresholds.json",
+        "EXP-CV-20 (4 blocs, dataset_ml)",
+        "archives/2026_12_10_results_dinov2_4blocks_ml_v2/best_model_dinov2_4blocks.pth",
+        "archives/2026_12_10_results_dinov2_4blocks_ml_v2/best_thresholds.json",
     ),
 ]
 
@@ -92,7 +92,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--out-dir",
-        default="archives/2026_12_09_results_dinov2_ensemble",
+        default="archives/2026_12_10_results_dinov2_ensemble_ml_v2",
     )
     args = parser.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
