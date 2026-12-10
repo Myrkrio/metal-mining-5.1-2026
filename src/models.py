@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 import torchvision.models as models
-from transformers import ConvNextModel
+from transformers import ConvNextModel, Dinov2Model
 
 
 class CoverEmbeddingClassifier(nn.Module):
@@ -30,6 +30,15 @@ class CoverEmbeddingClassifier(nn.Module):
             print(f"Dimension des embeddings : {embed_dim}")
             self.backbone_kind = "convnext"
 
+        elif self.architecture in ("dinov2-base", "dinov2_base", "dinov2"):
+            # EXP-CV-06 (II.2 phase A) : DINOv2 ViT-B/14 auto-supervise, gele en premiere passe.
+            model_id = "facebook/dinov2-base"
+            print(f"Chargement de l'architecture {model_id} depuis Hugging Face...")
+            self.backbone = Dinov2Model.from_pretrained(model_id)
+            embed_dim = self.backbone.config.hidden_size  # 768 pour ViT-B/14
+            print(f"Dimension des embeddings : {embed_dim}")
+            self.backbone_kind = "dinov2"
+
         elif self.architecture == "resnet50":
             print("Chargement de l'architecture ResNet-50 (Benchmark)...")
             weights = models.ResNet50_Weights.DEFAULT if pretrained else None
@@ -42,7 +51,7 @@ class CoverEmbeddingClassifier(nn.Module):
         else:
             raise ValueError(
                 f"Architecture non supportee : {architecture}. "
-                "Choisis 'convnext-base', 'convnext-tiny' ou 'resnet50'."
+                "Choisis 'convnext-base', 'convnext-tiny', 'dinov2-base' ou 'resnet50'."
             )
 
         # Tete de classification personnalisee (remplace l'ancienne tete ImageNet)
@@ -59,9 +68,11 @@ class CoverEmbeddingClassifier(nn.Module):
 
     def extract_embeddings(self, x):
         """Retourne les embeddings (vecteurs de features) avant la tete de classification."""
-        if self.backbone_kind == "convnext":
+        if self.backbone_kind in ("convnext", "dinov2"):
             outputs = self.backbone(pixel_values=x)
-            return outputs.pooler_output
+            if outputs.pooler_output is not None:
+                return outputs.pooler_output
+            return outputs.last_hidden_state[:, 0]
         return self.backbone(x)
 
     def forward(self, x):
@@ -105,6 +116,11 @@ def unfreeze_layers(model, architecture="convnext-base", level=1):
         if "convnext" in arch_lower:
             for p in model.backbone.encoder.stages[-1].parameters():
                 p.requires_grad = True
+        elif "dinov2" in arch_lower:
+            encoder = model.backbone.encoder
+            layers = getattr(encoder, "layer", None) or getattr(encoder, "layers", None)
+            for p in layers[-1].parameters():
+                p.requires_grad = True
         elif "resnet50" in arch_lower:
             for p in model.backbone.layer4.parameters():
                 p.requires_grad = True
@@ -118,3 +134,25 @@ def unfreeze_layers(model, architecture="convnext-base", level=1):
 
     else:
         raise ValueError("Niveau de degel inconnu (choisis 1, 2 ou 3).")
+
+
+def unfreeze_last_n_blocks(model, architecture="dinov2-base", n_blocks=4):
+    """EXP-CV-09 : tete + n derniers blocs de l'encodeur degeles (DINOv2 uniquement).
+
+    Les autres parametres du backbone restent geles. n_blocks=1 equivaut
+    au niveau 2 de unfreeze_layers.
+    """
+    if "dinov2" not in architecture.lower():
+        raise ValueError(f"unfreeze_last_n_blocks : DINOv2 uniquement (recu {architecture}).")
+    encoder = model.backbone.encoder
+    layers = getattr(encoder, "layer", None) or getattr(encoder, "layers", None)
+    if layers is None or not (1 <= n_blocks <= len(layers)):
+        raise ValueError(f"n_blocks invalide : {n_blocks}")
+    print(f"Degel des {n_blocks} derniers blocs DINOv2 (+ tete) : blocs {len(layers) - n_blocks + 1}-{len(layers)}.")
+    for p in model.parameters():
+        p.requires_grad = False
+    for p in model.classifier.parameters():
+        p.requires_grad = True
+    for layer in layers[-n_blocks:]:
+        for p in layer.parameters():
+            p.requires_grad = True
