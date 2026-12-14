@@ -1,5 +1,21 @@
+"""
+Script autonome hérité d'évaluation : ROC multi-label et matrice de confusion.
+
+Ce fichier est une variante ancienne et partielle de ``src/evaluate.py`` : il
+calcule l'AUC-ROC micro et macro (macro nettoyée des genres sans les deux
+classes en test) et une matrice de confusion mono-label « top-1 » (genre le
+plus probable), qui réduit chaque pochette multi-label à une seule classe.
+Il n'est importé par aucun autre module du projet et le protocole de
+référence reste ``src/evaluate.py`` (seuils fixe et calibrés, métriques
+multi-label complètes) ; ce script est conservé tel quel dans le dépôt.
+
+Point d'entrée : `evaluate_model(threshold=0.5)`, avec chemins codés en dur
+(dataset ``data/dataset_ml.json``, checkpoint ``./results/best_model.pth``,
+architecture ``convnext-base``). Lancement depuis la racine :
+``python src/matrice.py``.
+"""
+
 import os
-from abc import ABC, abstractmethod
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -7,58 +23,24 @@ import seaborn as sns
 import torch
 from sklearn.metrics import (
     auc,
-    classification_report,
     confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
+    precision_recall_fscore_support,
     roc_curve,
 )
 from torch.utils.data import DataLoader
 
 from dataset import get_dataloaders
 from models import get_model
-
-
-class Metrics(ABC):
-    """Interface commune pour les métriques d'évaluation."""
-
-    @abstractmethod
-    def confusion_matrix(self, y_true, y_pred, labels=None):
-        """Retourne la matrice de confusion."""
-
-    @abstractmethod
-    def classification_report(self, y_true, y_pred, target_names=None):
-        """Retourne les mesures precision, recall et F1."""
-
-    @abstractmethod
-    def roc_auc(self, y_true, y_score):
-        """Calcule l'AUC ROC."""
-
-
-class SklearnMetrics(Metrics):
-    """Implémentation des métriques via scikit-learn."""
-
-    def confusion_matrix(self, y_true, y_pred, labels=None):
-        return confusion_matrix(y_true, y_pred, labels=labels)
-
-    def classification_report(self, y_true, y_pred, target_names=None):
-        return classification_report(
-            y_true,
-            y_pred,
-            target_names=target_names,
-            zero_division=0,
-        )
-
-    def roc_auc(self, y_true, y_score):
-        try:
-            return roc_auc_score(y_true, y_score, multi_class="ovr")
-        except (ValueError, TypeError):
-            return roc_auc_score(y_true, y_score)
+from evaluate import _collect_probs_and_targets, _safe_auc
 
 
 def evaluate_model(threshold=0.5):
+    """Évalue le checkpoint courant sur le test : ROC et matrice top-1.
+
+    Contrairement à ``src/evaluate.py``, aucun seuil calibré n'est calculé :
+    le seuil fixe ``threshold`` sert aux métriques par genre, et la matrice
+    de confusion utilise l'argmax des probabilités (vue mono-label).
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du périphérique : {device}")
 
@@ -79,49 +61,22 @@ def evaluate_model(threshold=0.5):
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
 
-    all_preds = []
-    all_trues = []
-    all_scores = []
-    all_targets_ml = []
+    print("\n?valuation sur le set de Test...")
+    all_scores, all_targets_ml = _collect_probs_and_targets(model, test_loader, device)
 
-    print("\nÉvaluation sur le set de Test...")
-    with torch.no_grad():
-        for images, targets in test_loader:
-            images = images.to(device)
-            with torch.amp.autocast(device.type, dtype=torch.bfloat16, enabled=(device.type == "cuda")):
-                logits = model(images)
-            probs = torch.sigmoid(logits).float().cpu().numpy()
-            targets_np = targets.numpy()
-
-            all_scores.append(probs)
-            all_targets_ml.append(targets_np)
-
-            # Vue mono-label (top-1) conservée pour la matrice de confusion / analyse rapide
-            predicted_indices = np.argmax(probs, axis=1)
-            for i, pred_idx in enumerate(predicted_indices):
-                true_indices = np.where(targets_np[i] == 1.0)[0]
-                true_idx = int(true_indices[0]) if len(true_indices) > 0 else 0
-
-                all_preds.append(int(pred_idx))
-                all_trues.append(true_idx)
-
-    all_preds = np.array(all_preds)
-    all_trues = np.array(all_trues)
-    all_scores = np.concatenate(all_scores, axis=0)
-    all_targets_ml = np.concatenate(all_targets_ml, axis=0)
+    # Vue mono-label (top-1) conserv?e pour la matrice de confusion / analyse rapide :
+    # pr?diction = genre le plus probable ; v?rit? = premier genre actif de la pochette (0 si aucun).
+    all_preds = np.argmax(all_scores, axis=1)
+    all_trues = np.argmax(all_targets_ml, axis=1)
 
     # --- AUC-ROC multi-label (micro + macro sans NaN) ---
     fpr, tpr, _ = roc_curve(all_targets_ml.ravel(), all_scores.ravel())
     roc_auc_micro = auc(fpr, tpr)
 
-    per_genre_auc = {}
-    for idx, genre in enumerate(all_genres):
-        y_t = all_targets_ml[:, idx]
-        y_s = all_scores[:, idx]
-        if len(np.unique(y_t)) < 2:
-            per_genre_auc[genre] = np.nan
-        else:
-            per_genre_auc[genre] = float(roc_auc_score(y_t, y_s))
+    per_genre_auc = {
+        genre: _safe_auc(all_targets_ml[:, idx], all_scores[:, idx])
+        for idx, genre in enumerate(all_genres)
+    }
 
     valid_aucs = [v for v in per_genre_auc.values() if not np.isnan(v)]
     auc_macro_clean = float(np.mean(valid_aucs)) if valid_aucs else np.nan
@@ -160,16 +115,14 @@ def evaluate_model(threshold=0.5):
         y_p = y_pred_bin[:, idx]
         support = int(y_t.sum())
         g_auc = per_genre_auc[genre]
-        g_f1 = f1_score(y_t, y_p, zero_division=0)
-        g_prec = precision_score(y_t, y_p, zero_division=0)
-        g_rec = recall_score(y_t, y_p, zero_division=0)
+        g_prec, g_rec, g_f1, _ = precision_recall_fscore_support(y_t, y_p, zero_division=0)
         auc_str = f"{g_auc:.3f}" if not np.isnan(g_auc) else "  N/A"
         print(f"{genre:<22} | {support:>7} | {auc_str:>7} | {g_f1:>6.3f} | {g_prec:>6.3f} | {g_rec:>6.3f}")
 
     print(f"\nAUC macro moyenne sur {len(valid_aucs)}/{len(all_genres)} genres : {auc_macro_clean:.3f}")
     print(
         f"F1 micro global (seuil={threshold:.2f}) : "
-        f"{f1_score(all_targets_ml, y_pred_bin, average='micro', zero_division=0):.3f}"
+        f"{precision_recall_fscore_support(all_targets_ml, y_pred_bin, average='micro', zero_division=0)[2]:.3f}"
     )
 
     # 1. Analyse ciblée pour les genres clés (Death, Black, Heavy)

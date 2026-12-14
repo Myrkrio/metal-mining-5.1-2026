@@ -19,19 +19,18 @@ from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
 
 from dataset import get_dataloaders
-from models import get_model, unfreeze_last_n_blocks
+from models import build_optimizer, get_model, unfreeze_last_n_blocks
 from asymmetric_loss_multi import AsymmetricLoss
 
 
-def build_optimizer(model, lr, weight_decay=1e-2):
-    return torch.optim.AdamW(
-        filter(lambda p: p.requires_grad, model.parameters()),
-        lr=lr,
-        weight_decay=weight_decay,
-    )
-
 
 def train_model():
+    """Entraînement avec dégel des 4 derniers blocs ViT dès le départ.
+
+    Un seul optimiseur à LR constant est utilisé, car l'ensemble dégelé est
+    fixe pendant tout le run ; la sélection du modèle suit le protocole
+    commun (AUC macro validation, patience 3).
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du peripherique : {device}")
 
@@ -46,7 +45,7 @@ def train_model():
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(
-        json_path="data/dataset_ml.json", batch_size=batch_size
+        json_path="data/dataset_discogs_cleaned.json", batch_size=batch_size
     )
 
     train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=4)
@@ -79,6 +78,7 @@ def train_model():
 
     print("\nDemarrage de l'entrainement multi-label (DINOv2, 4 derniers blocs degeles)...")
     for epoch in range(epochs):
+        # --- Époque d'entraînement (tête + blocs 9-12, blocs 1-8 gelés) ---
         model.train()
         train_loss = 0.0
 
@@ -115,6 +115,7 @@ def train_model():
 
         epoch_val_loss = val_loss / len(val_ds)
 
+        # AUC macro validation : métrique de sélection du meilleur modèle.
         val_preds = np.vstack(val_preds)
         val_targets = np.vstack(val_targets)
 

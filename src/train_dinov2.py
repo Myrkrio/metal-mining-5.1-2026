@@ -17,19 +17,18 @@ from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
 
 from dataset import get_dataloaders
-from models import get_model
+from models import build_optimizer, get_model
 from asymmetric_loss_multi import AsymmetricLoss
 
 
-def build_optimizer(model, lr, weight_decay=1e-2):
-    return torch.optim.AdamW(
-        filter(lambda p: p.requires_grad, model.parameters()),
-        lr=lr,
-        weight_decay=weight_decay,
-    )
-
 
 def train_model():
+    """Linear probing DINOv2 : backbone gelé, seule la tête est entraînée.
+
+    Le backbone n'étant jamais dégelé pendant le run, un seul optimiseur
+    (LR constant) suffit ; la sélection et l'early stopping suivent le
+    protocole commun (AUC macro validation, patience 3).
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du peripherique : {device}")
 
@@ -70,6 +69,7 @@ def train_model():
 
     print("\nDemarrage de l'entrainement multi-label (linear probe DINOv2 gele)...")
     for epoch in range(epochs):
+        # --- Époque d'entraînement (tête seule, backbone gelé) ---
         model.train()
         train_loss = 0.0
 
@@ -106,6 +106,7 @@ def train_model():
 
         epoch_val_loss = val_loss / len(val_ds)
 
+        # AUC macro validation : métrique de sélection du meilleur modèle.
         val_preds = np.vstack(val_preds)
         val_targets = np.vstack(val_targets)
 

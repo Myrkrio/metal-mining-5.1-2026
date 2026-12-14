@@ -1,3 +1,19 @@
+"""
+Enrichissement de ``data/dataset.json`` avec les pochettes téléchargées.
+
+Pour chaque album du JSON dont le ``cover_path`` est absent ou pointe sur un
+fichier inexistant, le script récupère la pochette sur Metal Archives via
+``scrap_cover.py`` (Firefox headless), l'écrit dans ``./data/covers/`` sous
+le nom ``<Artiste> - <Album>.jpg`` (convention ensuite parsée par
+``dataset_ml.py``), puis renseigne ``cover_path`` dans le JSON. Le JSON n'est
+réécrit qu'à la fin du parcours complet : un scraping long interrompu perd
+donc les chemins déjà trouvés dans la session en cours, et la reprise
+manuelle se fait en ajustant ``START_INDEX`` dans la fonction.
+
+Lancement depuis ``data_collection/`` (import de ``scrap_cover`` relatif au
+dossier courant) : ``python enrich_covers.py``.
+"""
+
 import json
 import os
 from pathlib import Path
@@ -10,6 +26,11 @@ COVERS_DIR = "./data/covers"
 os.makedirs(COVERS_DIR, exist_ok=True)
 
 def enrich_dataset_with_covers():
+    """Parcourt le dataset, télécharge les pochettes manquantes, réécrit le JSON.
+
+    Les pochettes déjà présentes sur le disque sont sautées (reprise possible
+    sans retélécharger) ; les albums introuvables reçoivent ``cover_path=None``.
+    """
     if not os.path.exists(JSON_PATH):
         print(f"Erreur : Fichier JSON introuvable à l'emplacement {JSON_PATH}")
         return
@@ -55,8 +76,11 @@ def enrich_dataset_with_covers():
                 cover_data = get_metal_archives_cover(driver, artist_name, album_name)
 
                 if cover_data:
+                    # Le nom de fichier Metal Archives n'est pas réutilisé :
+                    # on impose notre convention "<Artiste> - <Album>.jpg",
+                    # dont ``dataset_ml.py`` a besoin pour retrouver l'artiste.
                     filename, mime_type, binary_data = cover_data
-                    
+
                     # Nettoyage sécurisé du nom de fichier pour éviter les erreurs de caractères spéciaux
                     safe_artist = artist_name.replace("/", "-").replace("\\", "-")
                     safe_album = album_name.replace("/", "-").replace("\\", "-")

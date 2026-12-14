@@ -1,3 +1,16 @@
+"""
+Projection t-SNE (2D affichée, 3 composantes calculées) des embeddings du test.
+
+Script autonome, non importé par le reste du projet : il charge le modèle
+courant (ConvNeXt-Base, ``./results/best_model.pth``, ``data/dataset_ml.json``),
+extrait les embeddings du split de test via `extract_features`, puis trace
+une carte 2D où chaque point est coloré par son premier genre actif
+(``argmax`` de la cible) parmi les 10 genres les plus fréquents du sous-ensemble
+affiché ; les autres points sont en gris. La sortie est sauvegardée dans
+``./results/tsne_covers.png``. La perplexité est adaptée à la taille du
+sous-échantillon effectivement projeté.
+"""
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -9,6 +22,11 @@ from models import get_model
 
 
 def extract_features(model, loader, device, max_samples=2500):
+    """Embeddings et cibles du loader, tronqués à ``max_samples`` si demandé.
+
+    L'extraction s'arrête dès que le quota est atteint (le dernier batch peut
+    dépasser légèrement le quota, puis les tableaux sont tronqués proprement).
+    """
     model.eval()
     embeddings_list = []
     targets_list = []
@@ -37,6 +55,7 @@ def extract_features(model, loader, device, max_samples=2500):
 
 
 def main():
+    """Point d'entrée : extraction des embeddings du test puis carte t-SNE 2D."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     architecture = "convnext-base"
     batch_size = 32
