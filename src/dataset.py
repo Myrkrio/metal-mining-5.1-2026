@@ -1,3 +1,31 @@
+"""
+Chargement des données et split du projet (classification multi-label de pochettes).
+
+Rôle de ce module :
+- lire le fichier JSON du dataset (une entrée par pochette : ``band``,
+  ``album``, ``cover_path``, ``genres``),
+- ne conserver que les pochettes dont le fichier image existe sur le disque,
+- construire la liste triée des genres présents et la matrice binaire
+  pochette x genre,
+- répartir les images en train / validation / test (environ 80/10/10) avec
+  une stratification multi-label (`random_state=42` fixe pour toutes les
+  expériences du cahier),
+- fournir un `torch.utils.data.Dataset` qui renvoie (image, vecteur cible
+  binaire) après les transformations adaptées à chaque split.
+
+Point d'entrée utilisé par les scripts d'entraînement et d'évaluation :
+``get_dataloaders(json_path, batch_size)``. Le dataset par défaut est
+``data/dataset_discogs_cleaned.json`` (configuration courante de la branche) ;
+les expériences sur les autres définitions de labels passent explicitement
+un autre chemin (par exemple ``data/dataset_ml.json``).
+
+Transformations (voir `get_dataloaders`) :
+- train : padding carré, crop aléatoire doux, jitter couleur et petite
+  affine (`EXP-CV-05`) ;
+- validation et test : padding carré + resize, sans augmentation, pour que
+  les métriques restent comparables entre expériences.
+"""
+
 import os
 import json
 import numpy as np
@@ -105,6 +133,14 @@ def stratified_split_items(valid_items, genre_to_idx, random_state=42):
 
 
 class MetalCoverDataset(Dataset):
+    """Dataset PyTorch d'une liste de pochettes déjà filtrées.
+
+    ``__getitem__`` renvoie un couple (image transformée, vecteur cible
+    binaire de longueur ``len(all_genres)``). Si l'image est illisible, une
+    image noire 224x224 est utilisée à la place pour ne pas interrompre
+    l'entraînement ; le vecteur cible garde les genres déclarés dans le JSON.
+    """
+
     def __init__(self, items, all_genres, transform=None):
         self.items = items
         self.all_genres = all_genres
@@ -118,6 +154,7 @@ class MetalCoverDataset(Dataset):
         item = self.items[idx]
         image_path = item["cover_path"]
 
+        # Lecture robuste : une pochette corrompue ne doit pas arrêter un run.
         try:
             image = Image.open(image_path).convert("RGB")
         except Exception:
@@ -126,6 +163,7 @@ class MetalCoverDataset(Dataset):
         if self.transform:
             image = self.transform(image)
 
+        # Vecteur cible multi-hot : 1.0 pour chaque genre déclaré de la pochette.
         target_vector = torch.zeros(len(self.all_genres), dtype=torch.float32)
         item_genres = extract_genres_list(item)
         for g in item_genres:
@@ -135,7 +173,15 @@ class MetalCoverDataset(Dataset):
         return image, target_vector
 
 
-def get_dataloaders(json_path="data/dataset_ml.json", batch_size=32):
+def get_dataloaders(json_path="data/dataset_discogs_cleaned.json", batch_size=32):
+    """Construit les Datasets train/val/test et la liste des genres.
+
+    Retourne ``(train_ds, val_ds, test_ds, all_genres)`` où ``all_genres``
+    est la liste triée des genres présents dans les images existantes.
+    Le split est stratifié multi-label avec ``random_state=42`` (voir
+    `stratified_split_items`) pour que toutes les expériences du cahier
+    comparent les mêmes jeux d'images à définition de labels égale.
+    """
     if not os.path.exists(json_path):
         raise FileNotFoundError(f"Le fichier {json_path} est introuvable.")
 

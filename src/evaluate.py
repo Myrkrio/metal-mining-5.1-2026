@@ -1,7 +1,29 @@
+"""
+Évaluation complète d'un modèle entraîné et figures associées.
+
+`evaluate_model` charge un checkpoint, calibre des seuils par genre sur le
+split de validation (`find_best_thresholds_per_class` : grille 0,10-0,80 par
+pas de 0,02, F1 maximal, seuil 0,50 conservé sous ``min_positives``), puis
+calcule sur le test les AUC-ROC micro/macro/weighted, les rapports de
+classification à seuil fixe (0,50) et à seuils calibrés, un tableau par genre
+et les figures archivées avec chaque run (courbe ROC, matrices de confusion
+multi-label en %, grille 2x2 par genre, barres F1/précision/rappel calibrés).
+
+Les métriques sont écrites dans `./results/` (seuils JSON et PNG) ; la sortie
+console complète est ensuite archivée par l'utilisateur du script dans le
+dossier d'archive de l'expérience (par exemple
+``archives/<run>/evaluate_<run>.txt``). Les paramètres par défaut pointent
+sur le dataset courant et le checkpoint ConvNeXt historique : évaluer un
+modèle DINOv2 ou un autre dataset demande de passer explicitement
+``architecture`` / ``json_path`` / ``model_path`` (voir les entrées du cahier).
+
+`find_best_thresholds_per_class` est aussi réutilisé tel quel par
+``src/ensemble_dinov2.py`` pour calibrer les seuils d'ensemble.
+"""
+
 import json
 import math
 import os
-from abc import ABC, abstractmethod
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -10,11 +32,9 @@ import torch
 from sklearn.metrics import (
     auc,
     classification_report,
-    confusion_matrix,
     f1_score,
     multilabel_confusion_matrix,
-    precision_score,
-    recall_score,
+    precision_recall_fscore_support,
     roc_auc_score,
     roc_curve,
 )
@@ -24,44 +44,8 @@ from dataset import get_dataloaders
 from models import get_model
 
 
-class Metrics(ABC):
-    """Interface commune pour les métriques d'évaluation."""
-
-    @abstractmethod
-    def confusion_matrix(self, y_true, y_pred, labels=None):
-        """Retourne la matrice de confusion."""
-
-    @abstractmethod
-    def classification_report(self, y_true, y_pred, target_names=None):
-        """Retourne les mesures precision, recall et F1."""
-
-    @abstractmethod
-    def roc_auc(self, y_true, y_score):
-        """Calcule l'AUC ROC."""
-
-
-class SklearnMetrics(Metrics):
-    """Implémentation des métriques via scikit-learn."""
-
-    def confusion_matrix(self, y_true, y_pred, labels=None):
-        return confusion_matrix(y_true, y_pred, labels=labels)
-
-    def classification_report(self, y_true, y_pred, target_names=None):
-        return classification_report(
-            y_true,
-            y_pred,
-            target_names=target_names,
-            zero_division=0,
-        )
-
-    def roc_auc(self, y_true, y_score):
-        try:
-            return roc_auc_score(y_true, y_score, multi_class="ovr")
-        except (ValueError, TypeError):
-            return roc_auc_score(y_true, y_score)
-
-
 def _safe_auc(y_true_col, y_score_col):
+    """AUC d'un genre ; ``nan`` si le test ne contient qu'une seule classe pour ce genre."""
     if len(np.unique(y_true_col)) < 2:
         return np.nan
     return float(roc_auc_score(y_true_col, y_score_col))
@@ -293,10 +277,12 @@ def plot_metrics_comparison_bars(
     top_indices = np.argsort(supports)[::-1][:k][::-1]
 
     genres_lbl = [f"{all_genres[i]} (n={int(supports[i])})" for i in top_indices]
-    f1_fix_pct = [f1_score(y_true_bin[:, i], y_pred_fixed[:, i], zero_division=0) * 100.0 for i in top_indices]
-    f1_cal_pct = [f1_score(y_true_bin[:, i], y_pred_calib[:, i], zero_division=0) * 100.0 for i in top_indices]
-    prec_cal_pct = [precision_score(y_true_bin[:, i], y_pred_calib[:, i], zero_division=0) * 100.0 for i in top_indices]
-    rec_cal_pct = [recall_score(y_true_bin[:, i], y_pred_calib[:, i], zero_division=0) * 100.0 for i in top_indices]
+    _, _, f1_fix_all, _ = precision_recall_fscore_support(y_true_bin, y_pred_fixed, average=None, zero_division=0)
+    prec_cal_all, rec_cal_all, f1_cal_all, _ = precision_recall_fscore_support(y_true_bin, y_pred_calib, average=None, zero_division=0)
+    f1_fix_pct = [f1_fix_all[i] * 100.0 for i in top_indices]
+    f1_cal_pct = [f1_cal_all[i] * 100.0 for i in top_indices]
+    prec_cal_pct = [prec_cal_all[i] * 100.0 for i in top_indices]
+    rec_cal_pct = [rec_cal_all[i] * 100.0 for i in top_indices]
 
     y = np.arange(k)
     height = 0.22
@@ -322,13 +308,21 @@ def plot_metrics_comparison_bars(
 
 
 def evaluate_model(
-    json_path="data/dataset_ml.json",
+    json_path="data/dataset_discogs_cleaned.json",
     model_path="./results/best_model.pth",
     thresholds_out_path="./results/best_thresholds.json",
     threshold=0.5,
     top_k=15,
     architecture="convnext-base",
 ):
+    """Évalue un checkpoint sur validation (calibration) puis sur test.
+
+    Étapes : chargement du modèle et de ses poids, calibration des seuils
+    par genre sur la validation, prédictions test à seuil fixe et à seuils
+    calibrés, courbe ROC/AUC, rapports de classification, tableau par genre,
+    résumé global et figures dans ``./results/``. Si le checkpoint est
+    absent, le script s'arrête proprement sans rien écrire.
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du périphérique : {device}")
 
@@ -416,16 +410,15 @@ def evaluate_model(
     print("Courbe ROC/AUC sauvegardée sous : ./results/roc_auc_metric.png")
 
     # --- 4. Classification report (seuil fixe vs seuils calibrés) ---
-    metrics_helper = SklearnMetrics()
     print("\n" + "=" * 80)
     print(f"CLASSIFICATION REPORT — SEUIL FIXE ({threshold:.2f})")
     print("=" * 80)
-    print(metrics_helper.classification_report(all_targets_ml, y_pred_fixed, target_names=all_genres))
+    print(classification_report(all_targets_ml, y_pred_fixed, target_names=all_genres, zero_division=0))
 
     print("\n" + "=" * 80)
     print("CLASSIFICATION REPORT — SEUILS CALIBRÉS PAR GENRE (VAL)")
     print("=" * 80)
-    print(metrics_helper.classification_report(all_targets_ml, y_pred_calib, target_names=all_genres))
+    print(classification_report(all_targets_ml, y_pred_calib, target_names=all_genres, zero_division=0))
 
     # --- 5. Comparaison détaillée par genre ---
     print("\n" + "=" * 98)
@@ -437,13 +430,15 @@ def evaluate_model(
     )
     print("-" * 98)
 
+    _, _, f1_fix_all, _ = precision_recall_fscore_support(all_targets_ml, y_pred_fixed, average=None, zero_division=0)
+    prec_cal_all, rec_cal_all, f1_cal_all, _ = precision_recall_fscore_support(all_targets_ml, y_pred_calib, average=None, zero_division=0)
     for idx, genre in enumerate(all_genres):
         y_t = all_targets_ml[:, idx]
         auc_str = f"{per_genre_auc[idx]:>5.3f}" if not np.isnan(per_genre_auc[idx]) else "  N/A"
-        f1_fix = f1_score(y_t, y_pred_fixed[:, idx], zero_division=0)
-        f1_cal = f1_score(y_t, y_pred_calib[:, idx], zero_division=0)
-        prec_cal = precision_score(y_t, y_pred_calib[:, idx], zero_division=0)
-        rec_cal = recall_score(y_t, y_pred_calib[:, idx], zero_division=0)
+        f1_fix = f1_fix_all[idx]
+        f1_cal = f1_cal_all[idx]
+        prec_cal = prec_cal_all[idx]
+        rec_cal = rec_cal_all[idx]
         print(
             f"{genre:<20} | {int(y_t.sum()):>4} | {auc_str} | {best_thresholds[idx]:>5.2f} | "
             f"{f1_fix:>7.3f} | {f1_cal:>7.3f} | {prec_cal:>9.3f} | {rec_cal:>8.3f}"
@@ -466,10 +461,8 @@ def evaluate_model(
         "samples": np.nan,
     }
     for avg in ["micro", "macro", "weighted", "samples"]:
-        f1_fix = f1_score(all_targets_ml, y_pred_fixed, average=avg, zero_division=0)
-        f1_cal = f1_score(all_targets_ml, y_pred_calib, average=avg, zero_division=0)
-        p_cal = precision_score(all_targets_ml, y_pred_calib, average=avg, zero_division=0)
-        r_cal = recall_score(all_targets_ml, y_pred_calib, average=avg, zero_division=0)
+        _, _, f1_fix, _ = precision_recall_fscore_support(all_targets_ml, y_pred_fixed, average=avg, zero_division=0)
+        p_cal, r_cal, f1_cal, _ = precision_recall_fscore_support(all_targets_ml, y_pred_calib, average=avg, zero_division=0)
         auc_val = auc_by_avg[avg]
         auc_str = f"{auc_val:>8.3f}" if not np.isnan(auc_val) else "     N/A"
         print(
@@ -477,7 +470,6 @@ def evaluate_model(
             f"{p_cal:>12.3f} | {r_cal:>11.3f} | {auc_str}"
         )
 
-    # --- 7. Graphiques basés sur multilabel_confusion_matrix + barres calibrées ---
     # --- 7. Graphiques basés sur multilabel_confusion_matrix + barres calibrées ---
     plot_multilabel_mcm_pct(
         all_targets_ml,

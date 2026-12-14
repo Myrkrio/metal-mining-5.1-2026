@@ -1,8 +1,28 @@
+"""
+Entraînement ConvNeXt-Base (EXP-CV-03/04/05, puis re-baselines EXP-CV-14/18).
+
+Protocole (voir les entrées correspondantes de `CAHIER_DE_RECHERCHE.md`) :
+linear probing de la tête pendant les époques 1-3 (LR 1e-4), puis dégel
+complet du backbone à partir de l'époque 4 (LR 5e-6), 15 époques maximum,
+early stopping de patience 3 sur l'AUC-ROC macro de validation, meilleur
+modèle sauvegardé dans ``./results/best_model.pth``.
+
+La fonction de perte est sélectionnable en tête de `train_model` :
+``"asymmetric"`` (par défaut, `AsymmetricLoss`), ``"bce"`` ou
+``"bce_pos_weight"`` (BCE pondérée adoucie, utilitaire `compute_pos_weights`).
+Le dataset est fixé par le chemin ``json_path`` passé à `get_dataloaders`
+(actuellement le dataset Discogs nettoyé) : changer de définition de labels
+revient à changer cette seule chaîne, le corps du protocole restant identique.
+
+Lancement depuis la racine du dépôt (``src/`` n'est pas un package) :
+``python src/train.py``.
+"""
+
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from dataset import get_dataloaders
-from models import get_model, unfreeze_layers
+from models import build_optimizer, get_model, unfreeze_layers
 from tqdm import tqdm
 from sklearn.metrics import roc_auc_score
 import numpy as np
@@ -31,15 +51,14 @@ def compute_pos_weights(train_ds, device, max_weight=10.0):
     return torch.tensor(smoothed_weights, dtype=torch.float32, device=device)
 
 
-def build_optimizer(model, lr, weight_decay=1e-2):
-    return torch.optim.AdamW(
-        filter(lambda p: p.requires_grad, model.parameters()),
-        lr=lr,
-        weight_decay=weight_decay,
-    )
-
 
 def train_model():
+    """Boucle d'entraînement complète ConvNeXt (train + validation par époque).
+
+    L'AUC-ROC macro de validation est calculée à chaque époque ; le modèle
+    de la meilleure époque est sauvegardé, et l'entraînement s'arrête après
+    ``patience`` époques sans amélioration (early stopping).
+    """
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Utilisation du peripherique : {device}")
 
@@ -60,7 +79,7 @@ def train_model():
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(
-        json_path="data/dataset_ml.json", batch_size=batch_size
+        json_path="data/dataset_discogs_cleaned.json", batch_size=batch_size
     )
 
     # EXP-CV-05 : workers train 2 -> 4 pour absorber les augmentations PIL (infra, pas une variable modele).
@@ -100,6 +119,7 @@ def train_model():
             # Level 2 : On peut ajuster le taux d'apprentissage pour le degel partiel
             optimizer = build_optimizer(model, lr=5e-6)
 
+        # --- Phase d'entraînement de l'époque (augmentations côté dataset) ---
         model.train()
         train_loss = 0.0
 
@@ -140,6 +160,9 @@ def train_model():
         val_preds = np.vstack(val_preds)
         val_targets = np.vstack(val_targets)
 
+        # Sélection du modèle sur l'AUC macro validation (moyenne non pondérée
+        # des AUC par genre) : c'est la métrique primaire du cahier, car elle
+        # ne favorise pas les genres fréquents comme la micro-moyenne.
         try:
             epoch_val_auc = roc_auc_score(val_targets, val_preds, average="macro")
         except ValueError:

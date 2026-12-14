@@ -1,12 +1,22 @@
-"""EXP-CV-12 : ensemble DINOv2 EXP-CV-07 + EXP-CV-09 (moyenne de probabilites).
+"""Ensemble DINOv2 par moyenne simple des probabilités (aucun entraînement).
 
-Aucun entrainement (voir CAHIER_DE_RECHERCHE.md, entree EXP-CV-12) :
-probabilite ensemble = moyenne 0.5/0.5 des sigmoid des deux modeles,
-seuils calibres sur la validation avec find_best_thresholds_per_class
-(src/evaluate.py, protocole inchange), metriques test pour l'ensemble
-et pour chaque membre seul, dans la meme session.
+Premier usage : EXP-CV-12 (moyenne EXP-CV-07 + EXP-CV-09 sur l'ancien
+``dataset_ml``). Le script a ensuite été réutilisé tel quel pour EXP-CV-17
+(dataset enrichi) et EXP-CV-21 (dataset Discogs) : entre deux usages, seules
+les chaînes de chemin changent — liste ``MEMBERS`` (nom, checkpoint, seuils
+propres de chaque membre), ``json_path`` du dataset et ``--out-dir`` par
+défaut — le corps du calcul reste inchangé.
 
-Sorties dans --out-dir : rapport texte, seuils JSON, probabilites NPZ.
+Méthode (voir l'entrée correspondante du cahier) : probabilité ensemble =
+moyenne 0,5/0,5 des sigmoïdes des deux modèles ; seuils calibrés sur la
+validation avec `find_best_thresholds_per_class` (`src/evaluate.py`,
+protocole inchangé) appliquée aux probabilités d'ensemble ; métriques test
+pour l'ensemble et pour chaque membre seul, recalculées dans la même session
+pour une comparaison à session constante.
+
+Sorties dans ``--out-dir`` : rapport texte (`ensemble_report.txt`), seuils
+d'ensemble JSON, probabilités val/test NPZ. Lancement depuis la racine :
+``python src/ensemble_dinov2.py [--out-dir <dossier>]``.
 """
 
 import argparse
@@ -16,28 +26,29 @@ import os
 
 import numpy as np
 import torch
-from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_score
+from sklearn.metrics import multilabel_confusion_matrix, precision_recall_fscore_support, roc_auc_score
 from torch.utils.data import DataLoader
 
 from dataset import get_dataloaders
-from evaluate import find_best_thresholds_per_class
+from evaluate import _collect_probs_and_targets, find_best_thresholds_per_class
 from models import get_model
 
 MEMBERS = [
     (
-        "EXP-CV-19 (bloc 12, dataset_ml)",
-        "archives/2026_12_10_results_dinov2_phaseb_ml_v2/best_model_dinov2_phaseb.pth",
-        "archives/2026_12_10_results_dinov2_phaseb_ml_v2/best_thresholds.json",
+        "EXP-CV-19 (bloc 12, dataset_discogs)",
+        "archives/2026_12_10_results_dinov2_phaseb_discogs/best_model_dinov2_phaseb.pth",
+        "archives/2026_12_10_results_dinov2_phaseb_discogs/best_thresholds.json",
     ),
     (
-        "EXP-CV-20 (4 blocs, dataset_ml)",
-        "archives/2026_12_10_results_dinov2_4blocks_ml_v2/best_model_dinov2_4blocks.pth",
-        "archives/2026_12_10_results_dinov2_4blocks_ml_v2/best_thresholds.json",
+        "EXP-CV-20 (4 blocs, dataset_discogs)",
+        "archives/2026_12_10_results_dinov2_4blocks_discogs/best_model_dinov2_4blocks.pth",
+        "archives/2026_12_10_results_dinov2_4blocks_discogs/best_thresholds.json",
     ),
 ]
 
 
 def sha256(path):
+    """Empreinte SHA-256 d'un checkpoint, consignée dans le rapport de run."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while True:
@@ -49,38 +60,40 @@ def sha256(path):
 
 
 def get_probs(model_path, loader, num_classes, device):
+    """Probabilités sigmoid et cibles d'un membre sur un split donné.
+
+    Le modèle est reconstruit avec la même architecture que pendant son
+    entraînement, puis ses poids archivés sont chargés (`strict` par défaut).
+    """
     model = get_model(architecture="dinov2-base", num_classes=num_classes).to(device)
     model.load_state_dict(torch.load(model_path, map_location=device))
     model.eval()
-    scores, targets = [], []
-    with torch.no_grad():
-        for x, y in loader:
-            x = x.to(device)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                logits = model(x)
-            scores.append(torch.sigmoid(logits.float()).cpu().numpy())
-            targets.append(y.numpy())
-    return np.vstack(scores), np.vstack(targets).astype(int)
+    return _collect_probs_and_targets(model, loader, device)
 
 
 def stats(scores, targets, thr):
+    """Comptes TP/FP/FN/TN et précision/rappel/F1 micro+macro pour un seuil donné.
+
+    ``thr`` peut être un scalaire (seuil fixe 0,50) ou un vecteur par genre
+    (seuils calibrés sur la validation), diffusé sur les lignes par numpy.
+    """
     pred = (scores >= thr).astype(int)
-    tp = int(((pred == 1) & (targets == 1)).sum())
-    fp = int(((pred == 1) & (targets == 0)).sum())
-    fn = int(((pred == 0) & (targets == 1)).sum())
-    tn = int(((pred == 0) & (targets == 0)).sum())
+    tn, fp, fn, tp = multilabel_confusion_matrix(targets, pred).sum(axis=0).ravel().astype(int)
+    prec_micro, rec_micro, f1_micro, _ = precision_recall_fscore_support(
+        targets, pred, average="micro", zero_division=0
+    )
+    prec_macro, rec_macro, f1_macro, _ = precision_recall_fscore_support(
+        targets, pred, average="macro", zero_division=0
+    )
     return (
-        tp, fp, fn, tn,
-        precision_score(targets, pred, average="micro", zero_division=0),
-        recall_score(targets, pred, average="micro", zero_division=0),
-        f1_score(targets, pred, average="micro", zero_division=0),
-        precision_score(targets, pred, average="macro", zero_division=0),
-        recall_score(targets, pred, average="macro", zero_division=0),
-        f1_score(targets, pred, average="macro", zero_division=0),
+        int(tp), int(fp), int(fn), int(tn),
+        prec_micro, rec_micro, f1_micro,
+        prec_macro, rec_macro, f1_macro,
     )
 
 
 def fmt_stats(mode, r):
+    """Mise en forme d'une ligne de statistiques produite par `stats`."""
     return (
         f"{mode}: TP={r[0]} FP={r[1]} FN={r[2]} TN={r[3]} | "
         f"P_micro={r[4]:.3f} R_micro={r[5]:.3f} F1_micro={r[6]:.3f} | "
@@ -89,10 +102,16 @@ def fmt_stats(mode, r):
 
 
 def main():
+    """Exécute l'ensemble : inférence des membres, moyenne, calibration, rapport.
+
+    Les cibles val/test d'un membre à l'autre doivent être identiques (même
+    split, même ordre de DataLoader sans shuffle) : le script l'affirme
+    explicitement avant de moyenner les probabilités.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--out-dir",
-        default="archives/2026_12_10_results_dinov2_ensemble_ml_v2",
+        default="archives/2026_12_10_results_dinov2_ensemble_discogs",
     )
     args = parser.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -106,7 +125,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     out(f"Utilisation du peripherique : {device}")
     _, val_ds, test_ds, genres = get_dataloaders(
-        json_path="data/dataset_ml.json", batch_size=32
+        json_path="data/dataset_discogs_cleaned.json", batch_size=32
     )
     val_loader = DataLoader(val_ds, batch_size=32, shuffle=False, num_workers=2)
     test_loader = DataLoader(test_ds, batch_size=32, shuffle=False, num_workers=2)
@@ -127,9 +146,11 @@ def main():
             assert np.array_equal(y_val, val_targets)
             assert np.array_equal(y_test, targets)
 
+    # Moyenne simple 0,5/0,5 des probabilités des deux membres.
     ens_val = np.mean([member_val[n] for n, _, _ in MEMBERS], axis=0)
     ens_test = np.mean([member_test[n] for n, _, _ in MEMBERS], axis=0)
 
+    # Seuils propres de l'ensemble, calibrés sur la validation uniquement.
     ens_thr = find_best_thresholds_per_class(y_val, ens_val)
 
     out("=== ENSEMBLE (moyenne 0.5/0.5) ===")

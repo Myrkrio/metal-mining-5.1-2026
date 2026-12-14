@@ -1,3 +1,22 @@
+"""
+Définition des modèles utilisés par les expériences CV.
+
+Le module fournit une seule classe, `CoverEmbeddingClassifier` : un backbone
+pré-entraîné (ConvNeXt-Base par défaut, DINOv2 ViT-B/14 pour les expériences
+DINOv2, ConvNeXt-Tiny ou ResNet-50 en variantes possibles) suivi d'une tête
+de classification personnalisée qui produit un logit par genre (sigmoïde
+appliquée ensuite par la fonction de perte multi-label).
+
+Points d'attention :
+- à la construction, seul le niveau 1 est dégelé (`unfreeze_layers` niveau 1 :
+  tête seule entraînable, linear probing) ; les scripts d'entraînement
+  dégèlent ensuite les blocs voulus selon l'expérience ;
+- `extract_embeddings` renvoie le vecteur du backbone avant la tête, utilisé
+  notamment par les projections UMAP/t-SNE ;
+- `get_model` est le point d'entrée unique des scripts `train_*.py`,
+  `evaluate.py` et `ensemble_dinov2.py`.
+"""
+
 import torch
 import torch.nn as nn
 import torchvision.models as models
@@ -82,11 +101,33 @@ class CoverEmbeddingClassifier(nn.Module):
 
 
 def get_model(architecture="convnext-base", num_classes=10, dropout=0.3, pretrained=True):
+    """Instancie un `CoverEmbeddingClassifier` pour l'architecture demandée.
+
+    ``num_classes`` est le nombre de genres du dataset courant ; il doit
+    correspondre à la longueur de la liste des genres utilisée ensuite pour
+    les cibles et les seuils.
+    """
     return CoverEmbeddingClassifier(
         architecture=architecture,
         num_classes=num_classes,
         dropout=dropout,
         pretrained=pretrained,
+    )
+
+
+def build_optimizer(model, lr, weight_decay=1e-2):
+    """AdamW restreint aux paramètres dégelés (``requires_grad``) du modèle.
+
+    Construire un nouvel optimiseur après chaque changement de niveau de
+    dégel est nécessaire : sinon les paramètres nouvellement dégelés ne
+    recevraient pas de gradient et ceux gelés resteraient dans l'optimiseur.
+    Utilisé par les quatre scripts d'entraînement (`train.py`,
+    `train_dinov2.py`, `train_dinov2_phaseb.py`, `train_dinov2_4blocks.py`).
+    """
+    return torch.optim.AdamW(
+        filter(lambda p: p.requires_grad, model.parameters()),
+        lr=lr,
+        weight_decay=weight_decay,
     )
 
 

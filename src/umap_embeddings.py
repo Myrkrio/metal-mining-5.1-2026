@@ -1,3 +1,19 @@
+"""
+Projection UMAP 2D et 3D des embeddings du split de test.
+
+Script autonome, non importé par le reste du projet (sauf usage manuel
+depuis la racine) : `plot_umap_2d_and_3d` charge un checkpoint (par défaut
+le modèle ConvNeXt courant et ``data/dataset_ml.json``), extrait les
+embeddings normalisés L2 du test, les projette en 2D et 3D et sauvegarde
+les figures PNG (+ HTML interactif 3D si plotly est disponible). Pour
+l'affichage, chaque pochette multi-label reçoit un genre unique : le plus
+fréquent parmi ses genres actifs présents dans le top-k (voir
+`_assign_display_labels`) ; les centroïdes des genres affichés sont tracés
+en losanges. Les paramètres UMAP par défaut (neighbors=15, min_dist=0,05,
+metric="cosine", seed 42) correspondent à ceux utilisés pour les figures
+archivées des expériences.
+"""
+
 import os
 
 import matplotlib.pyplot as plt

@@ -45,17 +45,23 @@ class AsymmetricLoss(nn.Module):
         self.reduction = reduction
 
     def forward(self, outputs, targets):
+        # ``outputs`` : logits [B, C] bruts du modèle ; ``targets`` : 0/1 [B, C].
         targets = targets.float()
 
+        # p_pos : probabilité sigmoid du genre présent.
+        # p_neg : probabilité du genre absent, avec probability shifting
+        # (``clip``) pour que les négatifs très faciles ne contribuent plus.
         p_pos = torch.sigmoid(outputs)
         p_neg = (1.0 - p_pos + self.clip).clamp(max=1.0) if self.clip > 0 else 1.0 - p_pos
 
+        # Perte BCE décomposée positifs / négatifs, avant pondération focale.
         loss_pos = targets * torch.log(p_pos.clamp(min=self.eps))
         loss_neg = (1.0 - targets) * torch.log(p_neg.clamp(min=self.eps))
         loss = -(loss_pos + loss_neg)
 
         if self.gamma_pos > 0 or self.gamma_neg > 0:
-            # Probabilité de la vraie classe : p si y == 1, p_neg sinon.
+            # Facteur focal asymétrique, détaché du graphe (comme la référence) :
+            # il pondère la perte sans recevoir lui-même de gradient.
             pt = p_pos * targets + p_neg * (1.0 - targets)
             gamma = self.gamma_pos * targets + self.gamma_neg * (1.0 - targets)
             loss = loss * torch.pow(1.0 - pt.detach(), gamma)
@@ -67,8 +73,4 @@ class AsymmetricLoss(nn.Module):
         return loss.mean()
 
 
-def asymmetric_loss_multi_label(outputs, targets, gamma_pos=1.0, gamma_neg=4.0,
-                                clip=0.05, eps=1e-8):
-    """Version fonctionnelle d'``AsymmetricLoss`` (réduction ``mean``)."""
-    return AsymmetricLoss(gamma_neg=gamma_neg, gamma_pos=gamma_pos,
-                          clip=clip, eps=eps)(outputs, targets)
+

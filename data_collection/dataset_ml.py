@@ -1,3 +1,23 @@
+"""
+Construction de ``data/dataset_ml.json`` à partir des pochettes téléchargées.
+
+Entrées :
+- ``./data/covers/`` : images ``.jpg`` nommées ``<Artiste> - <Album>.jpg``
+  (convention produite par ``enrich_covers.py``) ;
+- ``./data/bands_genres_cleaned.json`` : dictionnaire artiste -> genres
+  (``bands_genres.json`` nettoyé par ``scripts/clean_genres.py``).
+
+Sortie : ``./data/dataset_ml.json``, une entrée par pochette retrouvée
+(``band``, ``album``, ``cover_path``, ``genres``). Les genres très rares sont
+ensuite fusionnés ou supprimés par `merge_rare_genres`
+(``utils/genres_processing.py``, seuils par défaut ``min_samples=45`` et
+``min_ratio=0,004``) : ce sont ces seuils qui définissent le nombre de genres
+retenus dans les expériences (par exemple 23 genres pour l'ancien dataset,
+25 après l'enrichissement du scraping).
+
+Lancement depuis la racine du dépôt : ``python data_collection/dataset_ml.py``.
+"""
+
 import os
 import json
 import re
@@ -15,6 +35,12 @@ def generate_ml_dataset_from_covers(
     genres_json_path="./data/bands_genres_cleaned.json",
     output_json_path="./data/dataset_ml.json"
 ):
+    """Génère le dataset ML en associant chaque pochette à son artiste.
+
+    Ne retourne rien : le JSON final est écrit dans ``output_json_path`` et
+    un bilan (fichiers analysés, conservés, ignorés, supprimés comme rares)
+    est affiché sur la console.
+    """
     if not os.path.exists(genres_json_path):
         print(f"Erreur : Fichier des genres introuvable : {genres_json_path}")
         return
@@ -26,6 +52,9 @@ def generate_ml_dataset_from_covers(
     print(f"Chargement des genres depuis {genres_json_path}...")
     with open(genres_json_path, "r", encoding="utf-8") as f:
         bands_genres = json.load(f)
+        # Index par nom de fichier Windows : les caractères interdits dans un
+        # nom de fichier (<>:"/\|?*) sont remplacés par "_" des deux côtés
+        # (dictionnaire et nom de fichier) pour que la correspondance tienne.
         normalized_genres = {
             re.sub(r'[<>:"/\\|?*]', "_", band): (band, genres)
             for band, genres in bands_genres.items()
@@ -41,6 +70,9 @@ def generate_ml_dataset_from_covers(
         name_without_ext = os.path.splitext(filename)[0]
         artist_name, album_name, genres = None, "Unknown", None
 
+        # Le nom de fichier est de la forme "<Artiste> - <Album>" ; l'artiste
+        # peut lui-même contenir " - ", donc on essaie les préfixes croissants
+        # et on garde le premier qui existe dans le dictionnaire des genres.
         if " - " in name_without_ext:
             tokens = name_without_ext.split(" - ")
             for i in range(1, len(tokens)):
@@ -65,6 +97,8 @@ def generate_ml_dataset_from_covers(
             "genres": genres
         })
 
+    # Fusions/suppressions des genres trop rares (seuils de l'expérience
+    # historique : au moins 45 pochettes et 0,4 % du dataset pour subsister).
     before_merge_count = len(ml_dataset)
     ml_dataset, merge_report = merge_rare_genres(ml_dataset, min_samples=45, min_ratio=0.004)
     removed_after_merge = merge_report["dropped_covers"]
