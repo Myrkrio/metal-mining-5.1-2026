@@ -45,7 +45,7 @@ def train_model():
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(
-        json_path="data/dataset_discogs_cleaned.json", batch_size=batch_size
+        json_path="data/dataset_hybrid.json", batch_size=batch_size
     )
 
     train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, num_workers=4)

@@ -308,7 +308,7 @@ def plot_metrics_comparison_bars(
 
 
 def evaluate_model(
-    json_path="data/dataset_discogs_cleaned.json",
+    json_path="data/dataset_hybrid.json",
     model_path="./results/best_model.pth",
     thresholds_out_path="./results/best_thresholds.json",
     threshold=0.5,
