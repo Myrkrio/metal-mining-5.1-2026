@@ -1,10 +1,10 @@
 # Cahier de recherche — Classification multi-label de pochettes (CV)
 
-> **Projet :** PAO Metal Mining (INSA Rouen) — classification multi-label de pochettes d'albums metal par genre (`src/`, ConvNeXt).
+> **Projet :** PAO Metal Mining (INSA Rouen) — classification multi-label de pochettes d'albums metal par genre (`src/`, ConvNeXt et DINOv2).
 > **Créé le :** 8 décembre 2026.
-> **Modèle de référence actuel :** **ensemble EXP-CV-07 + EXP-CV-09** (moyenne 0,5/0,5 des probabilités des deux DINOv2 — bloc 12 dégelé et 4 derniers blocs dégelés — voir EXP-CV-12, validée le 09/12/2026 ; inférence par `src/ensemble_dinov2.py`, seuils d'ensemble dans `archives/2026_12_09_results_dinov2_ensemble/best_thresholds_ensemble.json`). `results/best_model.pth` local reste le checkpoint EXP-CV-09, membre principal de l'ensemble et meilleur modèle unique.
-> **Provenance des labels (précision du 09/12/2026) :** à ce jour, les genres attribués aux pochettes sont **ceux des artistes/groupes**, appliqués uniformément à toutes les pochettes du groupe (`data/bands_genres_cleaned.json` → `data_collection/dataset_ml.py:27-66`) — ce ne sont pas des genres annotés pochette par pochette. Des genres **vraiment associés aux covers** sont attendus d'ici quelques jours : leur arrivée changera la définition des labels et exigera une re-baseline (voir §1 « Limites connues » et la note « Étude de l'état de l'art » en fin de Partie II). Tous les résultats EXP-CV-01 à EXP-CV-13 portent donc sur les labels « par artiste ».
-> **Statut :** document vivant. Partie I = journal des expériences (rétrospectif + futures entrées). Partie II = plan d'actions (non implémenté à ce jour).
+> **Modèle de référence actuel (référence globale) :** **ensemble EXP-CV-15 + EXP-CV-16** (moyenne 0,5/0,5 des probabilités des deux DINOv2 — bloc 12 dégelé et 4 blocs dégelés — sur `dataset_ml` enrichi, 14 217 pochettes, 25 genres ; AUC macro test 0,817, F1 micro calibré 0,436 ; validée le 10/12/2026, voir EXP-CV-17 et la synthèse §2). Inférence par `src/ensemble_dinov2.py` avec les seuils `archives/2026_12_10_results_dinov2_ensemble_ml_v2/best_thresholds_ensemble.json`. Références internes aux autres définitions de labels : EXP-CV-21 (ensemble 19+20, `dataset_discogs_cleaned`, 0,811 / 0,408) et EXP-CV-25 (ensemble 23+24, `dataset_hybrid`, 0,799 / 0,425). `results/best_model.pth` local n'est pas un checkpoint de la référence : son hash `dafc80d5eec2` correspond à `archives/2026_12_14_results_convnext_hybrid/best_model.pth` (EXP-CV-22) ; le checkpoint EXP-CV-15 est `archives/2026_12_10_results_dinov2_phaseb_ml_v2/best_model_dinov2_phaseb.pth` (hash `cbbaa96acbfc`).
+> **Provenance des labels (état au 14/12/2026) :** EXP-CV-01→13 portent sur l'ancien `dataset_ml` (10 645 pochettes, 23 genres) avec des genres **par artiste/groupe**, appliqués uniformément à toutes les pochettes du groupe ; EXP-CV-14→17 portent sur `dataset_ml` enrichi (14 217 pochettes, 25 genres) avec la même règle (`data/bands_genres_cleaned.json` → `data_collection/dataset_ml.py:27-66`). EXP-CV-18→21 utilisent des genres **par pochette** issus des styles Discogs (`data/dataset_discogs_cleaned.json`, 13 033 pochettes, 20 genres) ; EXP-CV-22→25 utilisent un jeu **hybride** Discogs + Metal Archives (`data/dataset_hybrid.json`, généré localement et non versionné : 14 311 entrées, 20 genres, 14 139 pochettes présentes ; 172 entrées `metal_archives` sans cover sont filtrées par `get_dataloaders`, voir `src/dataset.py:196-201`). Les comparaisons ne sont valables qu'à l'intérieur d'une même définition de labels (voir synthèse §2).
+> **Statut :** document vivant, mis à jour le 14/12/2026. Partie I = journal des expériences EXP-CV-01→25. Partie II = plan d'actions : II.1, II.2 et II.6 sont réalisés et intégrés aux re-baselines ; II.4 est clos sans gain ; la note « Étude de l'état de l'art » (09/12) reste non implémentée.
 
 ---
 
@@ -18,9 +18,9 @@ Ce document suit le format classique d'un **cahier de laboratoire / journal d'ex
    - *Fait observé* (mesuré, archivé) ;
    - *Interprétation* ;
    - *À vérifier* (point non confirmé dans les archives).
-4. **Traçabilité obligatoire** : chaque résultat renvoie à un dossier d'archives contenant au minimum `best_model.pth`, `best_thresholds.json`, les figures d'évaluation (`roc_auc_metric.png`, matrices de confusion, barres métriques), les UMAP, et le **log complet d'entraînement** (`train_*_full_log.txt`). Le hash SHA-256 (12 premiers caractères) du modèle est consigné dans l'entrée.
+4. **Traçabilité obligatoire** : chaque résultat renvoie à un dossier d'archives contenant au minimum le(s) checkpoint(s) (`best_model*.pth` ; pour un ensemble, les checkpoints des membres, sans `.pth` propre), `best_thresholds.json` ou `best_thresholds_ensemble.json`, les figures d'évaluation (`roc_auc_metric.png`, matrices de confusion, barres métriques), les UMAP quand produits, et le **log complet d'entraînement** (`train_*_full_log.txt`) ou d'inférence (`*_log.txt`, `ensemble_report.txt`) pour les ensembles. Le hash SHA-256 (12 premiers caractères) du(des) modèle(s) est consigné dans l'entrée.
 5. **Métriques primaires** (comparaison entre runs) : AUC-ROC **macro** sur le test (pénalise l'oubli des genres rares) et F1 **macro** (seuil fixe 0.50 et seuils calibrés). Métriques secondaires : AUC micro/weighted, F1 micro/samples/weighted calibrés (garde-fou : ne pas dégrader les genres fréquents).
-6. **Split figé** : la répartition train/val/test est déterministe (`random_state=42`, voir §1). Elle ne change pas entre expériences, sinon les comparaisons sont invalides.
+6. **Split figé à définition de labels égale** : la répartition train/val/test est déterministe (`random_state=42`, voir §1). Elle ne change pas entre expériences d'un même jeu de données ; un changement de jeu/définition de labels recalcule le split (même graine) et impose une comparaison interne au nouveau jeu, pas un arbitrage inter-jeux.
 7. **Graines d'entraînement** (décision du 08/12/2026) : pas de seed global fixé dans `src/train.py`. Le split étant figé et val/test étant parcourus intégralement (`shuffle=False`), la variabilité résiduelle (ordre des batches train, init de la tête) est acceptée et considérée comme faible devant les écarts observés. Conséquence assumée : un run n'est pas reproductible au chiffre près ; les conclusions doivent reposer sur des écarts larges et cohérents, pas sur des différences de ±0.002.
 
 ### Gabarit d'entrée (à copier pour chaque future expérience)
@@ -39,8 +39,14 @@ Ce document suit le format classique d'un **cahier de laboratoire / journal d'ex
   |---|---:|---:|---:|---:|---:|---:|---:|
   | EXP-CV-NN | … | … | … | … | … | … | … |
 
-  suivi de la trajectoire validation (meilleure époque) et, si utile, du détail
-  F1 (0,50 / calibré) micro/macro/weighted/samples et des comptes TP/FP/FN
+  suivi de la trajectoire validation (meilleure époque), du détail F1 (0,50 /
+  calibré) micro/macro/weighted/samples et du tableau des comptes TP/FP/FN
+  (modes fixe et calibré, référence comparée incluse) :
+
+    | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+    |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+    | Fixe 0,50 | EXP-CV-NN (référence) | … | … | … | … | … | … | … | … | … | … |
+    | Calibré | EXP-CV-NN (référence) | … | … | … | … | … | … | … | … | … | … |
 - **Artefacts :** `archives/<dossier>/` — modèle (hash …), seuils, figures, log
 - **Verdict :** garder / écarter / à confirmer — justification en une phrase
 - **Échec notable éventuel :** …
@@ -48,12 +54,12 @@ Ce document suit le format classique d'un **cahier de laboratoire / journal d'ex
 
 ---
 
-## 1. Protocole commun (fixe pour toutes les expériences ci-dessous)
+## 1. Protocole commun — référence historique des EXP-CV-01→05 (évolutions détaillées dans chaque entrée du registre §2)
 
 | Élément | Valeur | Source dans le code |
 |---|---|---|
-| Dataset | `data/dataset_ml.json` — 10 645 pochettes, **23 genres**, multi-label (4 768 items portent ≥ 2 genres) | `results/balance_analysis.json` |
-| Provenance des labels (09/12/2026) | Genres **par artiste/groupe** (`bands_genres_cleaned.json`), copiés sur chaque pochette du groupe — pas d'annotation par pochette à ce jour ; genres par cover annoncés sous quelques jours (re-baseline à prévoir) | `data_collection/dataset_ml.py:27-66` ; précision du 09/12 |
+| Dataset (Historique EXP-CV-01→13) | `data/dataset_ml.json` — 10 645 pochettes, **23 genres**, multi-label (4 768 items portent ≥ 2 genres). Voir registre §2 pour `dataset_ml` enrichi (14 217 / 25), `dataset_discogs_cleaned` (13 033 / 20) et `dataset_hybrid` (14 311 entrées / 20 genres, 14 139 pochettes présentes, non versionné) | `results/balance_analysis.json` ; registre §2 |
+| Provenance des labels (état au 14/12/2026) | Labels **par artiste/groupe** pour EXP-CV-01→17 ; labels **par pochette** (Discogs) pour EXP-CV-18→21 ; labels **hybrides** Discogs + Metal Archives pour EXP-CV-22→25 (`data/dataset_hybrid.json`, généré localement, non versionné ; 172 entrées sans cover exclues). Détails dans le bandeau du document et le registre §2 | `data_collection/dataset_ml.py:27-66` ; `src/dataset.py:196-201` ; registre §2 |
 | Déséquilibre | ratio max/min = **74,1×** (Death : 3 629 vs Pagan : 49) | `results/balance_analysis.json` |
 | Split | ~80/10/10 stratifié multi-label (`MultilabelStratifiedShuffleSplit`, repli `train_test_split`), `random_state=42` | `src/dataset.py:53,60,64,158` |
 | Prétraitement éval | `SquarePad` → `Resize(224,224)` → `ToTensor` → `Normalize` ImageNet — **identique train/val/test, aucune augmentation à ce jour** | `src/dataset.py:160-169` |
@@ -66,13 +72,13 @@ Ce document suit le format classique d'un **cahier de laboratoire / journal d'ex
 | Seuils de décision | fixe 0,50 vs **calibrés par genre sur la validation** (grille 0,10–0,80, pas 0,02, `min_pos=3`, défaut 0,50) | `src/evaluate.py:89-125,355-363` |
 | Évaluation | AUC micro/macro/weighted ; F1 micro/macro/weighted/samples (fixe + calibré) ; matrices de confusion multi-label | `src/evaluate.py` |
 
-*Mise à jour 09/12/2026 (cohérence) : le tableau ci-dessus décrit le protocole des expériences ConvNeXt EXP-CV-03 à 05. La référence courante EXP-CV-09 utilise DINOv2 ViT-B/14 (768D, tête inchangée) avec les blocs 9-12 dégelés — voir son entrée au registre.*
+*Mise à jour 14/12/2026 (cohérence) : le tableau ci-dessus décrit le protocole des expériences ConvNeXt EXP-CV-03→05. Les références ultérieures utilisent DINOv2 ViT-B/14 (768D, tête inchangée) : EXP-CV-09 (4 blocs dégelés) sur l'ancien `dataset_ml`, EXP-CV-17 (ensemble 15+16) sur `dataset_ml` enrichi — voir le registre §2. Les blocs dégelés et la loss propres à chaque entrée sont indiqués dans cette entrée, pas dans ce tableau historique.*
 
 **Distribution des genres (total dataset, `balance_analysis.json`)** — classes critiques : Pagan 49, Nu 58, Industrial 89, Post 100, Avant-Garde 124, Viking 133, Stoner 144 (les 7 genres < 150 exemples ont ~10 % de cet effectif en test, soit quelques unités à une quinzaine : leurs AUC/F1 sont intrinsèquement bruités). À l'autre extrême : Death 3 629, Black 2 529, Power 1 538, Heavy 1 396, Thrash 1 307.
 
 **Limites connues du protocole :**
 
-- **Labels « par artiste », pas « par pochette » (limite majeure, précisée le 09/12/2026) :** `data_collection/dataset_ml.py:27-66` assigne à chaque pochette les genres du dictionnaire par groupe (`bands_genres_cleaned.json`). Conséquences : (1) bruit de label — un album peut s'écarter du genre habituel du groupe (évolution, projet parallèle, album acoustique...) sans que l'étiquette le reflète ; (2) le modèle peut apprendre à **reconnaître le groupe/logo** plutôt que des traits génériques de la pochette, ce que le split actuel ne pénalise pas (voir point suivant) ; (3) les plafonds observés (macro ~0,81 en ensemble) mélangent la difficulté intrinsèque de la tâche et ce bruit d'étiquettes. **Changement attendu :** des genres vraiment associés aux covers sous quelques jours. Quand ils seront disponibles : régénérer le dataset avec une entrée EXP-CV dédiée (source exacte des genres par pochette à consigner — *à vérifier*), auditer la couverture (pochettes restantes sans genre par album, genres rares créés/perdus), puis **ré-entraîner la configuration de référence (EXP-CV-09) sur les nouveaux labels comme nouvelle baseline** avant toute comparaison de leviers. Les chiffres obtenus sur labels « par artiste » (EXP-CV-01→13) ne resteront pas directement comparables aux chiffres sur labels « par pochette ».
+- **Labels « par artiste », pas « par pochette » (limite majeure, précisée le 09/12/2026) :** `data_collection/dataset_ml.py:27-66` assigne à chaque pochette les genres du dictionnaire par groupe (`bands_genres_cleaned.json`). Conséquences : (1) bruit de label — un album peut s'écarter du genre habituel du groupe (évolution, projet parallèle, album acoustique...) sans que l'étiquette le reflète ; (2) le modèle peut apprendre à **reconnaître le groupe/logo** plutôt que des traits génériques de la pochette, ce que le split actuel ne pénalise pas (voir point suivant) ; (3) les plafonds observés (macro ~0,81 en ensemble) mélangent la difficulté intrinsèque de la tâche et ce bruit d'étiquettes. **Évolution effective (10/12 et 14/12/2026) :** des genres par pochette sont disponibles depuis le 10/12 (styles Discogs) puis sous forme hybride Discogs + Metal Archives le 14/12 ; les re-baselines dédiés sont EXP-CV-18→21 et EXP-CV-22→25, et la référence globale est EXP-CV-17 sur `dataset_ml` enrichi (EXP-CV-14→17). Les chiffres sur labels « par artiste » (EXP-CV-01→17) ne sont pas directement comparables à ceux des labels « par pochette »/hybrides (EXP-CV-18→25) : le split est recalculé à chaque définition de labels (`random_state=42`) et les verdicts sont internes à chaque jeu (voir synthèse §2).
 - **Split par pochette, pas par groupe :** le split figé 42 (`src/dataset.py`, `MultilabelStratifiedShuffleSplit`) répartit les pochettes et non les groupes ; un même groupe peut donc apparaître en train, validation et test. Les scores courants peuvent être optimistes pour la généralisation à des groupes non vus. Un audit en annexe avec split par groupe (groupes de test jamais vus en train) est à prévoir dans le rapport, sans changer le split figé des comparaisons internes.
 - 1 run par configuration dans les comparaisons contrôlées (pas de moyenne multi-seeds) — d'où la règle « écarts larges seulement » du §0.
 - La calibration des seuils et la sélection du modèle utilisent **le même split de validation** : les seuils sont légèrement optimistes ; le test reste non vu, donc les métriques test restent honnêtes.
@@ -438,6 +444,13 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-14 | 0,881 | 0,759 | 0,766 | 0,353 | 0,347 | 0,184 | 0,215 |
 
+- **Comptes TP/FP/FN (test, dérivés du résumé archivé `evaluate_convnext_ml_v2.txt`)** : 2 251 images de test, 2 251 positifs (25 genres). Compteurs recalculés depuis les précision/rappel micro et macro archivés (cohérents avec les F1 archivés).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-14 (ConvNeXt, baseline dataset enrichi) | 1 756 | 5 879 | 495 | 48 145 | 0,230 | 0,780 | 0,355 | 0,123 | 0,412 | 0,189 |
+  | Calibré | EXP-CV-14 (ConvNeXt, baseline dataset enrichi) | 1 303 | 3 951 | 948 | 50 073 | 0,248 | 0,579 | 0,347 | 0,170 | 0,384 | 0,236 |
+
 - **Trajectoire validation (AUC macro) :** 0,6556 (ep. 1) → 0,7015 (ep. 3) → 0,7219 (ep. 5) → 0,7401 (ep. 10) → **0,7493 (ep. 15, meilleur modèle)** ; 15/15 époques sans early stopping, courbe encore croissante en fin de run. Source : `archives/2026_12_10_results_convnext_ml_v2/train_convnext_ml_v2_full_log.txt` et `evaluate_convnext_ml_v2.txt`.
 - **Verdict :** run valide (AUC macro validation 0,7493 > 0,60) et archivage complet. **Baseline ConvNeXt sur dataset enrichi conservée pour comparaison interne** ; elle reste nettement en dessous des deux membres DINOv2 sur ce même dataset (EXP-CV-15/20) et n'est pas incluse dans l'ensemble EXP-CV-17.
 - **Artefacts :** `archives/2026_12_10_results_convnext_ml_v2/` (`best_model.pth`, `best_thresholds.json`, `evaluate_convnext_ml_v2.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques).
@@ -454,6 +467,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-15 | 0,891 | 0,799 | 0,787 | 0,365 | 0,417 | 0,206 | 0,241 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_ml_v2/ensemble_report.txt`, membres recalculés même session ; le rapport nomme ce membre « EXP-CV-19 (bloc 12, dataset_ml) », numérotation antérieure à la renumérotation)** : 2 251 images de test, 25 genres. Comparaison au ConvNeXt du même dataset (EXP-CV-14, dérivé du résumé archivé).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-14 (ConvNeXt, baseline dataset enrichi) | 1 756 | 5 879 | 495 | 48 145 | 0,230 | 0,780 | 0,355 | 0,123 | 0,412 | 0,189 |
+  | Fixe 0,50 | EXP-CV-15 (DINOv2 bloc 12) | 1 769 | 5 629 | 482 | 27 220 | 0,239 | 0,786 | 0,367 | 0,157 | 0,434 | 0,207 |
+  | Calibré | EXP-CV-14 (ConvNeXt, baseline dataset enrichi) | 1 303 | 3 951 | 948 | 50 073 | 0,248 | 0,579 | 0,347 | 0,170 | 0,384 | 0,236 |
+  | Calibré | EXP-CV-15 (DINOv2 bloc 12) | 1 329 | 2 838 | 922 | 30 011 | 0,319 | 0,590 | 0,414 | 0,196 | 0,354 | 0,241 |
 
 - **Trajectoire validation (AUC macro) :** 0,7749 (ep. 1) → 0,8020 (ep. 2) → **0,8094 (ep. 3, meilleur modèle)**, puis reflux (ep. 4 : 0,7998 ; ep. 5 : 0,7947 ; ep. 6 : 0,7768) et early stopping à l'époque 6. Source : `archives/2026_12_10_results_dinov2_phaseb_ml_v2/train_dinov2_phaseb_ml_v2_full_log.txt` et `evaluate_dinov2_phaseb_ml_v2.txt`.
 - **Verdict :** **membre compétent conservé** — meilleure AUC macro validation 0,8094 > 0,60, archivage complet, et meilleur modèle unique sur le dataset enrichi (AUC macro test 0,799). C'est le membre de référence contre lequel l'ensemble EXP-CV-17 est jugé.
@@ -472,6 +494,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-16 | 0,894 | 0,796 | 0,794 | 0,375 | 0,400 | 0,215 | 0,249 |
 
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_ml_v2/ensemble_report.txt`, membres recalculés même session ; le rapport nomme ce membre « EXP-CV-20 (4 blocs, dataset_ml) », numérotation antérieure à la renumérotation)** : 2 251 images de test, 25 genres. Comparaison au meilleur membre unique du même dataset (EXP-CV-15).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-15 (DINOv2 bloc 12, référence dataset enrichi) | 1 769 | 5 629 | 482 | 27 220 | 0,239 | 0,786 | 0,367 | 0,157 | 0,434 | 0,207 |
+  | Fixe 0,50 | EXP-CV-16 (DINOv2 4 blocs) | 1 762 | 5 358 | 489 | 27 491 | 0,247 | 0,783 | 0,376 | 0,148 | 0,450 | 0,217 |
+  | Calibré | EXP-CV-15 (DINOv2 bloc 12, référence dataset enrichi) | 1 329 | 2 838 | 922 | 30 011 | 0,319 | 0,590 | 0,414 | 0,196 | 0,354 | 0,241 |
+  | Calibré | EXP-CV-16 (DINOv2 4 blocs) | 1 363 | 3 175 | 888 | 29 674 | 0,300 | 0,606 | 0,402 | 0,207 | 0,390 | 0,252 |
+
 - **Trajectoire validation (AUC macro) :** 0,6991 (ep. 1) → 0,7791 (ep. 2) → 0,7930 (ep. 3) → **0,8075 (ep. 5, meilleur modèle)**, puis ep. 6 : 0,7956, ep. 7 : 0,8068, ep. 8 : 0,8016 et early stopping à l'époque 8. Source : `archives/2026_12_10_results_dinov2_4blocks_ml_v2/train_dinov2_4blocks_ml_v2_full_log.txt` et `evaluate_dinov2_4blocks_ml_v2.txt`.
 - **Verdict :** **run valide et second membre conservé** — meilleure AUC macro validation 0,8075 > 0,60, archivage complet. Sur le dataset enrichi, il est très proche du bloc 12 (0,796 contre 0,799) : le bloc 12 reste le meilleur membre unique, et les deux membres sont quasi égaux, point de départ favorable à la moyenne EXP-CV-17.
 - **Artefacts :** `archives/2026_12_10_results_dinov2_4blocks_ml_v2/` (`best_model_dinov2_4blocks.pth`, `best_thresholds.json`, `evaluate_dinov2_4blocks_ml_v2.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques, UMAP 2D/3D).
@@ -488,6 +519,17 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-17 | 0,901 | 0,817 | 0,807 | 0,388 | 0,436 | 0,233 | 0,255 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_ml_v2/ensemble_report.txt`)** : 2 251 images de test, 25 genres. Comparaison des deux membres et de l'ensemble (même session).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-15 (bloc 12) | 1 769 | 5 629 | 482 | 27 220 | 0,239 | 0,786 | 0,367 | 0,157 | 0,434 | 0,207 |
+  | Fixe 0,50 | EXP-CV-16 (4 blocs) | 1 762 | 5 358 | 489 | 27 491 | 0,247 | 0,783 | 0,376 | 0,148 | 0,450 | 0,217 |
+  | Fixe 0,50 | **EXP-CV-17 (ensemble 15+16)** | **1 793** | **5 193** | **458** | **27 656** | **0,257** | **0,797** | **0,388** | **0,172** | **0,451** | **0,233** |
+  | Calibré | EXP-CV-15 (bloc 12) | 1 329 | 2 838 | 922 | 30 011 | 0,319 | 0,590 | 0,414 | 0,196 | 0,354 | 0,241 |
+  | Calibré | EXP-CV-16 (4 blocs) | 1 363 | 3 175 | 888 | 29 674 | 0,300 | 0,606 | 0,402 | 0,207 | 0,390 | 0,252 |
+  | Calibré | **EXP-CV-17 (ensemble 15+16)** | 1 249 | **2 235** | 1 002 | **30 614** | **0,358** | 0,555 | **0,436** | **0,233** | 0,327 | **0,255** |
 
 - **Résultats détaillés :** inférence seule. **Ensemble test :** AUC micro 0,901 / macro **0,817** / weighted 0,807 ; F1 fixe micro 0,388 / macro 0,233 ; F1 calibré micro **0,436** / macro 0,255. En fixe : TP 1 793, FP 5 193, FN 458, précision micro 0,257, rappel micro 0,797. En calibré : TP 1 249, FP 2 235, FN 1 002, précision micro 0,358, rappel micro 0,555. Membres seuls recalculés même session : EXP-CV-15 (0,891 / 0,799 / 0,787 ; F1 micro calibré 0,414) et EXP-CV-16 (0,894 / 0,796 / 0,794 ; F1 micro calibré 0,402). Source : `archives/2026_12_10_results_dinov2_ensemble_ml_v2/ensemble_report.txt`.
 - **Verdict :** **concluant au sens des critères figés avant run** — AUC macro 0,817 ≥ meilleur membre (EXP-CV-15, 0,799) + 0,005 (0,804), soit +0,018 ; F1 micro calibré 0,436 ≥ 0,414 du meilleur membre (+0,022), sans chute. **L'ensemble EXP-CV-15 + EXP-CV-16 devient la référence globale courante** sur le dataset enrichi.
@@ -506,6 +548,13 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-18 | 0,877 | 0,767 | 0,769 | 0,363 | 0,403 | 0,201 | 0,245 |
 
+- **Comptes TP/FP/FN (test, dérivés du résumé archivé `evaluate_convnext_discogs.txt`)** : 1 874 images de test, 1 874 positifs (20 genres). Compteurs recalculés depuis les précision/rappel micro et macro archivés (cohérents avec les F1 archivés).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-18 (ConvNeXt, baseline dataset Discogs) | 1 499 | 5 018 | 375 | 30 588 | 0,230 | 0,800 | 0,357 | 0,157 | 0,498 | 0,239 |
+  | Calibré | EXP-CV-18 (ConvNeXt, baseline dataset Discogs) | 1 068 | 2 355 | 806 | 33 251 | 0,312 | 0,570 | 0,403 | 0,197 | 0,365 | 0,256 |
+
 - **Trajectoire validation (AUC macro) :** 0,6604 (ep. 1) → 0,7055 (ep. 3) → 0,7266 (ep. 5) → 0,7454 (ep. 10) → **0,7517 (ep. 15, meilleur modèle)** ; 15/15 époques sans early stopping, courbe encore croissante en fin de run. Source : `archives/2026_12_10_results_convnext_discogs/train_convnext_discogs_full_log.txt` et `evaluate_convnext_discogs.txt`.
 - **Verdict :** run valide (AUC macro validation 0,7517 > 0,60) et archivage complet. **Baseline ConvNeXt Discogs établie** ; elle reste en dessous des deux membres DINOv2 Discogs (EXP-CV-19/24) et n'est pas incluse dans l'ensemble EXP-CV-21, dans la continuité du choix fait pour EXP-CV-14/21.
 - **Artefacts :** `archives/2026_12_10_results_convnext_discogs/` (`best_model.pth`, `best_thresholds.json`, `evaluate_convnext_discogs.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques).
@@ -522,6 +571,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-19 | 0,881 | 0,801 | 0,783 | 0,354 | 0,398 | 0,211 | 0,233 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_discogs/ensemble_report.txt`, membres recalculés même session ; le rapport nomme ce membre « EXP-CV-23 (bloc 12, dataset_discogs) », numérotation antérieure à la renumérotation)** : 1 874 images de test, 20 genres. Comparaison au ConvNeXt du même dataset (EXP-CV-18, dérivé du résumé archivé).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-18 (ConvNeXt, baseline dataset Discogs) | 1 499 | 5 018 | 375 | 30 588 | 0,230 | 0,800 | 0,357 | 0,157 | 0,498 | 0,239 |
+  | Fixe 0,50 | EXP-CV-19 (DINOv2 bloc 12) | 1 560 | 5 325 | 314 | 18 801 | 0,227 | 0,832 | 0,356 | 0,140 | 0,502 | 0,213 |
+  | Calibré | EXP-CV-18 (ConvNeXt, baseline dataset Discogs) | 1 068 | 2 355 | 806 | 33 251 | 0,312 | 0,570 | 0,403 | 0,197 | 0,365 | 0,256 |
+  | Calibré | EXP-CV-19 (DINOv2 bloc 12) | 1 073 | 2 460 | 801 | 21 666 | 0,304 | 0,573 | 0,397 | 0,188 | 0,377 | 0,232 |
 
 - **Trajectoire validation (AUC macro) :** 0,7671 (ep. 1) → **0,7907 (ep. 2, meilleur modèle)**, puis ep. 3 : 0,7896, ep. 4 : 0,7856, ep. 5 : 0,7789 et early stopping à l'époque 5 (patience 3). Convergence très rapide, comme en EXP-CV-07. Source : `archives/2026_12_10_results_dinov2_phaseb_discogs/train_dinov2_phaseb_discogs_full_log.txt` et `evaluate_dinov2_phaseb_discogs.txt`.
 - **Verdict :** **membre compétent conservé** — meilleure AUC macro validation 0,7907 > 0,60, archivage complet, et **meilleur membre unique sur le dataset Discogs** (AUC macro test 0,801). C'est le membre de référence contre lequel l'ensemble EXP-CV-21 est jugé.
@@ -540,6 +598,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-20 | 0,882 | 0,785 | 0,789 | 0,380 | 0,418 | 0,232 | 0,249 |
 
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_discogs/ensemble_report.txt`, membres recalculés même session ; le rapport nomme ce membre « EXP-CV-24 (4 blocs, dataset_discogs) », numérotation antérieure à la renumérotation)** : 1 874 images de test, 20 genres. Comparaison au membre bloc 12 du même dataset (EXP-CV-19).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-19 (DINOv2 bloc 12, référence dataset Discogs) | 1 560 | 5 325 | 314 | 18 801 | 0,227 | 0,832 | 0,356 | 0,140 | 0,502 | 0,213 |
+  | Fixe 0,50 | EXP-CV-20 (DINOv2 4 blocs) | 1 454 | 4 286 | 420 | 19 840 | 0,253 | 0,776 | 0,382 | 0,166 | 0,486 | 0,234 |
+  | Calibré | EXP-CV-19 (DINOv2 bloc 12, référence dataset Discogs) | 1 073 | 2 460 | 801 | 21 666 | 0,304 | 0,573 | 0,397 | 0,188 | 0,377 | 0,232 |
+  | Calibré | EXP-CV-20 (DINOv2 4 blocs) | 1 063 | 2 153 | 811 | 21 973 | 0,331 | 0,567 | 0,418 | 0,206 | 0,352 | 0,249 |
+
 - **Trajectoire validation (AUC macro) :** 0,7412 (ep. 1) → 0,7660 (ep. 2) → 0,7765 (ep. 3) → 0,7789 (ep. 4) → 0,7780 (ep. 5) → **0,7829 (ep. 6, meilleur modèle)**, puis ep. 7 : 0,7715, ep. 8 : 0,7810, ep. 9 : 0,7679 et early stopping à l'époque 9. Source : `archives/2026_12_10_results_dinov2_4blocks_discogs/train_dinov2_4blocks_discogs_full_log.txt` et `evaluate_dinov2_4blocks_discogs.txt`.
 - **Verdict :** **run valide et second membre conservé** — meilleure AUC macro validation 0,7829 > 0,60, archivage complet. Sur le dataset Discogs, il est en dessous du bloc 12 en AUC macro (0,785 contre 0,801) mais au-dessus en F1 micro calibré (0,418 contre 0,398) : les deux membres sont complémentaires, point de départ de la moyenne EXP-CV-21.
 - **Artefacts :** `archives/2026_12_10_results_dinov2_4blocks_discogs/` (`best_model_dinov2_4blocks.pth`, `best_thresholds.json`, `evaluate_dinov2_4blocks_discogs.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques).
@@ -556,6 +623,17 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-21 | 0,892 | 0,811 | 0,804 | 0,384 | 0,408 | 0,228 | 0,271 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_10_results_dinov2_ensemble_discogs/ensemble_report.txt`)** : 1 874 images de test, 20 genres. Comparaison des deux membres et de l'ensemble (même session).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-19 (bloc 12) | 1 560 | 5 325 | 314 | 18 801 | 0,227 | 0,832 | 0,356 | 0,140 | 0,502 | 0,213 |
+  | Fixe 0,50 | EXP-CV-20 (4 blocs) | 1 454 | 4 286 | 420 | 19 840 | 0,253 | 0,776 | 0,382 | 0,166 | 0,486 | 0,234 |
+  | Fixe 0,50 | **EXP-CV-21 (ensemble 19+20)** | 1 518 | 4 522 | 356 | 19 604 | 0,251 | 0,810 | **0,384** | 0,162 | 0,477 | 0,228 |
+  | Calibré | EXP-CV-19 (bloc 12) | 1 073 | 2 460 | 801 | 21 666 | 0,304 | 0,573 | 0,397 | 0,188 | 0,377 | 0,232 |
+  | Calibré | EXP-CV-20 (4 blocs) | 1 063 | 2 153 | 811 | 21 973 | 0,331 | 0,567 | 0,418 | 0,206 | 0,352 | 0,249 |
+  | Calibré | **EXP-CV-21 (ensemble 19+20)** | 1 037 | 2 167 | 837 | 21 959 | 0,324 | 0,553 | 0,408 | **0,242** | **0,404** | **0,271** |
 
 - **Résultats détaillés :** inférence seule. **Ensemble test :** AUC micro 0,892 / macro **0,811** / weighted 0,804 ; F1 fixe micro 0,384 / macro 0,228 ; F1 calibré micro **0,408** / macro 0,271. En fixe : TP 1 518, FP 4 522, FN 356, précision micro 0,251, rappel micro 0,810. En calibré : TP 1 037, FP 2 167, FN 837, précision micro 0,324, rappel micro 0,553. Membres seuls recalculés même session : EXP-CV-19 (0,881 / 0,801 / 0,783 ; F1 micro calibré 0,398) et EXP-CV-20 (0,882 / 0,785 / 0,789 ; F1 micro calibré 0,418). Source : `archives/2026_12_10_results_dinov2_ensemble_discogs/ensemble_report.txt`.
 - **Verdict :** **concluant au sens interne au dataset Discogs** — AUC macro 0,811 ≥ meilleur membre (EXP-CV-19) + 0,005 (0,806), soit +0,010 ; F1 micro calibré 0,408 ≥ 0,398 du meilleur membre en macro (+0,010), sans chute > 0,01 (et à −0,010 exactement vs EXP-CV-20, meilleur membre en F1 micro calibré). **EXP-CV-21 est la référence interne au dataset Discogs.** Elle reste en dessous de la référence globale EXP-CV-17 sur le dataset enrichi (0,817 / 0,436) : **aucun gain net du passage aux labels Discogs par pochette** au regard de la référence globale, les définitions de labels et les splits étant par ailleurs différents.
@@ -574,6 +652,13 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-22 | 0,872 | 0,754 | 0,767 | 0,359 | 0,403 | 0,222 | 0,232 |
 
+- **Comptes TP/FP/FN (test, dérivés du résumé archivé `evaluate_convnext_hybrid.txt`)** : 1 414 images de test, 2 030 positifs (20 genres). Compteurs recalculés depuis les précision/rappel micro et macro archivés (cohérents avec les F1 archivés).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-22 (ConvNeXt, baseline dataset hybride) | 1 604 | 5 370 | 426 | 20 880 | 0,230 | 0,790 | 0,356 | 0,159 | 0,467 | 0,237 |
+  | Calibré | EXP-CV-22 (ConvNeXt, baseline dataset hybride) | 1 188 | 2 682 | 842 | 23 568 | 0,307 | 0,585 | 0,403 | 0,193 | 0,348 | 0,248 |
+
 - **Trajectoire validation (AUC macro) :** 0,6908 (ep. 1) → 0,7275 (ep. 3) → 0,7420 (ep. 4) → 0,7520 (ep. 6) → 0,7571 (ep. 8) → 0,7607 (ep. 10) → **0,7656 (ep. 15, meilleur modèle)** ; 15/15 époques sans early stopping, courbe encore croissante en fin de run. Source : `archives/2026_12_14_results_convnext_hybrid/train_convnext_hybrid_full_log.txt` et `evaluate_convnext_hybrid.txt`.
 - **Verdict :** run valide (AUC macro validation 0,7656 > 0,60) et archivage complet. **Baseline ConvNeXt hybride établie** ; elle reste en dessous des deux membres DINOv2 hybrides (EXP-CV-23/24) et n'est pas incluse dans l'ensemble EXP-CV-25, dans la continuité du choix fait pour EXP-CV-14/18.
 - **Artefacts :** `archives/2026_12_14_results_convnext_hybrid/` (`best_model.pth`, `best_thresholds.json`, `evaluate_convnext_hybrid.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques).
@@ -590,6 +675,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-23 | 0,879 | 0,785 | 0,788 | 0,354 | 0,385 | 0,217 | 0,263 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_14_results_dinov2_ensemble_hybrid/ensemble_report.txt`, membres recalculés même session)** : 1 414 images de test, 20 genres. Comparaison au ConvNeXt du même dataset (EXP-CV-22, dérivé du résumé archivé).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-22 (ConvNeXt, baseline dataset hybride) | 1 604 | 5 370 | 426 | 20 880 | 0,230 | 0,790 | 0,356 | 0,159 | 0,467 | 0,237 |
+  | Fixe 0,50 | EXP-CV-23 (DINOv2 bloc 12) | 1 663 | 5 691 | 367 | 20 559 | 0,226 | 0,819 | 0,354 | 0,151 | 0,477 | 0,217 |
+  | Calibré | EXP-CV-22 (ConvNeXt, baseline dataset hybride) | 1 188 | 2 682 | 842 | 23 568 | 0,307 | 0,585 | 0,403 | 0,193 | 0,348 | 0,248 |
+  | Calibré | EXP-CV-23 (DINOv2 bloc 12) | 1 236 | 3 164 | 794 | 23 086 | 0,281 | 0,609 | 0,384 | 0,217 | 0,446 | 0,264 |
 
 - **Trajectoire validation (AUC macro) :** 0,7758 (ep. 1) → **0,7901 (ep. 2, meilleur modèle)**, puis ep. 3 : 0,7863, ep. 4 : 0,7773, ep. 5 : 0,7719 et early stopping à l'époque 5 (patience 3). Convergence très rapide, comme en EXP-CV-07/19. Source : `archives/2026_12_14_results_dinov2_phaseb_hybrid/train_dinov2_phaseb_hybrid_full_log.txt` et `evaluate_dinov2_phaseb_hybrid.txt`.
 - **Verdict :** **membre compétent conservé** — meilleure AUC macro validation 0,7901 > 0,60, archivage complet, et **meilleur membre unique sur le dataset hybride en AUC macro test** (0,785, quasi à égalité avec EXP-CV-24 à 0,783, qui devance en F1 micro calibré 0,395 contre 0,385). C'est le membre de référence contre lequel l'ensemble EXP-CV-25 est jugé.
@@ -608,6 +702,15 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-24 | 0,876 | 0,783 | 0,789 | 0,364 | 0,395 | 0,235 | 0,239 |
 
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_14_results_dinov2_ensemble_hybrid/ensemble_report.txt`, membres recalculés même session)** : 1 414 images de test, 20 genres. Comparaison au membre bloc 12 du même dataset (EXP-CV-23).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-23 (DINOv2 bloc 12, référence dataset hybride) | 1 663 | 5 691 | 367 | 20 559 | 0,226 | 0,819 | 0,354 | 0,151 | 0,477 | 0,217 |
+  | Fixe 0,50 | EXP-CV-24 (DINOv2 4 blocs) | 1 577 | 5 063 | 453 | 21 187 | 0,237 | 0,777 | 0,364 | 0,190 | 0,499 | 0,235 |
+  | Calibré | EXP-CV-23 (DINOv2 bloc 12, référence dataset hybride) | 1 236 | 3 164 | 794 | 23 086 | 0,281 | 0,609 | 0,384 | 0,217 | 0,446 | 0,264 |
+  | Calibré | EXP-CV-24 (DINOv2 4 blocs) | 1 124 | 2 531 | 906 | 23 719 | 0,308 | 0,554 | 0,395 | 0,218 | 0,373 | 0,239 |
+
 - **Trajectoire validation (AUC macro) :** 0,7344 (ep. 1) → 0,7752 (ep. 2) → 0,7729 (ep. 3) → **0,7851 (ep. 4, meilleur modèle)**, puis ep. 5 : 0,7791, ep. 6 : 0,7691, ep. 7 : 0,7734 et early stopping à l'époque 7. Source : `archives/2026_12_14_results_dinov2_4blocks_hybrid/train_dinov2_4blocks_hybrid_full_log.txt` et `evaluate_dinov2_4blocks_hybrid.txt`.
 - **Verdict :** **run valide et second membre conservé** — meilleure AUC macro validation 0,7851 > 0,60, archivage complet. Sur le dataset hybride, il est quasi à égalité avec le bloc 12 en AUC macro (0,783 contre 0,785) mais devant en F1 micro calibré (0,395 contre 0,385) : les deux membres sont complémentaires, point de départ de la moyenne EXP-CV-25.
 - **Artefacts :** `archives/2026_12_14_results_dinov2_4blocks_hybrid/` (`best_model_dinov2_4blocks.pth`, `best_thresholds.json`, `evaluate_dinov2_4blocks_hybrid.txt`, log train complet, ROC, 4 matrices de confusion, barres métriques).
@@ -624,6 +727,17 @@ Même protocole qu'EXP-CV-01, sauf périmètre : **derniers blocs du backbone + 
 | Expérience | AUC micro | AUC macro | AUC weighted | F1 micro fixe | F1 micro cal. | F1 macro fixe | F1 macro cal. |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | EXP-CV-25 | 0,887 | 0,799 | 0,803 | 0,372 | 0,425 | 0,223 | 0,271 |
+
+- **Comptes TP/FP/FN (test, issus du rapport d'ensemble archivé `archives/2026_12_14_results_dinov2_ensemble_hybrid/ensemble_report.txt`)** : 1 414 images de test, 20 genres. Comparaison des deux membres et de l'ensemble (même session).
+
+  | Mode | Modèle | TP | FP | FN | TN | Préc. micro | Rappel micro | F1 micro | Préc. macro | Rappel macro | F1 macro |
+  |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | Fixe 0,50 | EXP-CV-23 (bloc 12) | 1 663 | 5 691 | 367 | 20 559 | 0,226 | 0,819 | 0,354 | 0,151 | 0,477 | 0,217 |
+  | Fixe 0,50 | EXP-CV-24 (4 blocs) | 1 577 | 5 063 | 453 | 21 187 | 0,237 | 0,777 | 0,364 | 0,190 | 0,499 | 0,235 |
+  | Fixe 0,50 | **EXP-CV-25 (ensemble 23+24)** | 1 647 | 5 176 | 383 | 21 074 | **0,241** | 0,811 | **0,372** | 0,154 | 0,484 | 0,223 |
+  | Calibré | EXP-CV-23 (bloc 12) | 1 236 | 3 164 | 794 | 23 086 | 0,281 | 0,609 | 0,384 | 0,217 | 0,446 | 0,264 |
+  | Calibré | EXP-CV-24 (4 blocs) | 1 124 | 2 531 | 906 | 23 719 | 0,308 | 0,554 | 0,395 | 0,218 | 0,373 | 0,239 |
+  | Calibré | **EXP-CV-25 (ensemble 23+24)** | 1 104 | **2 056** | 926 | **24 194** | **0,349** | 0,544 | **0,425** | **0,252** | 0,367 | **0,271** |
 
 - **Résultats détaillés :** inférence seule. **Ensemble test :** AUC micro 0,887 / macro **0,799** / weighted 0,803 ; F1 fixe micro 0,372 / macro 0,223 ; F1 calibré micro **0,425** / macro 0,271. En fixe : TP 1 647, FP 5 176, FN 383, précision micro 0,241, rappel micro 0,811. En calibré : TP 1 104, FP 2 056, FN 926, précision micro 0,349, rappel micro 0,544. Membres seuls recalculés même session : EXP-CV-23 (0,879 / 0,785 / 0,788 ; F1 micro calibré 0,385) et EXP-CV-24 (0,876 / 0,783 / 0,789 ; F1 micro calibré 0,395). Source : `archives/2026_12_14_results_dinov2_ensemble_hybrid/ensemble_report.txt`.
 - **Verdict :** **concluant au sens interne au dataset hybride** — AUC macro 0,799 ≥ meilleur membre (EXP-CV-23) + 0,005 (0,790), soit +0,014 ; F1 micro calibré 0,425 ≥ 0,385 du meilleur membre en macro (+0,040), sans chute > 0,01 (et au-dessus aussi d'EXP-CV-24, 0,395). **EXP-CV-25 est la référence interne au dataset hybride.** Elle reste en dessous de la référence globale EXP-CV-17 sur le dataset enrichi (0,817 / 0,436) et juste sous l'ensemble Discogs en macro (0,811), mais au-dessus de ce dernier en F1 micro calibré (0,425 contre 0,408) : **aucun gain net du passage aux labels hybrides** au regard de la référence globale, les définitions de labels et les splits étant par ailleurs différents.
@@ -673,9 +787,9 @@ Lecture : les lignes EXP-01/02 ne sont comparables entre elles qu'avec prudence 
 
 ---
 
-## Partie II — Plan d'actions pour la suite (mis à jour le 09/12/2026)
+## Partie II — Plan d'actions pour la suite (mis à jour le 14/12/2026)
 
-> II.1 est implémenté et conservé (EXP-CV-05, décision littérature du 09/12/2026) ; les autres actions restent à mener. Chaque action donnera lieu à une entrée EXP-CV-NN (§0) **pré-remplie avant run** avec hypothèse et critère de décision. Règles communes : split 42 inchangé ; référence courante = ensemble EXP-CV-07+EXP-CV-09 (DINOv2, moyenne de probabilités, tag `v1.4-cv-ensemble-exp12` ; le meilleur modèle unique reste EXP-CV-09, tag `v1.3-cv-dinov2-4blocks-exp09`) ; une variable à la fois ; archivage complet + `evaluate_<run>.txt` à chaque run ; métrique primaire = AUC macro test, garde-fous = F1 micro calibré et comptes TP/FP/FN (précision micro).
+> II.1 (EXP-CV-05, conservée), II.2 (DINOv2 gelé/phase B/4 blocs : EXP-CV-06→09 puis re-baselines 14/15/16, 19/20, 23/24) et II.6 (ensembles EXP-CV-12, 17, 21, 25) sont implémentés ; II.4 est clos sans gain (EXP-CV-10/11) et la note « Étude de l'état de l'art » du 09/12 n'est pas implémentée. Chaque action donne lieu à une entrée EXP-CV-NN (§0) **pré-remplie avant run** avec hypothèse et critère de décision. Règles communes : split `random_state=42` inchangé à définition de labels égale ; référence globale = ensemble EXP-CV-15+EXP-CV-16 (EXP-CV-17, `dataset_ml` enrichi), références internes = EXP-CV-21 (Discogs) et EXP-CV-25 (hybride) ; une variable à la fois ; archivage complet + `evaluate_<run>.txt` ou `ensemble_report.txt` à chaque run ; métrique primaire = AUC macro test, garde-fous = F1 micro calibré et comptes TP/FP/FN (précision micro).
 
 ### II.1 — Augmentations légères sur le train uniquement (**priorité 1 — faite : EXP-CV-05, conservée le 09/12/2026**)
 
@@ -726,9 +840,9 @@ Lecture : les lignes EXP-01/02 ne sont comparables entre elles qu'avec prudence 
 | 2 | II.2 DINOv2-B gelé (ASL), phase A — vs EXP-CV-05 si (b), vs EXP-CV-04 si (a) | 1 (rapide) | ~10–20 min en boucle ; < 10 min avec cache d'embeddings | Phase B seulement si macro ≥ 0,70 |
 | 3 | II.1bis Passe longue augmentée 20-25 époques (expérience séparée, même pipeline EXP-CV-05) | 1 | ~40–50 min | Garder si macro test > 0,755 sans chute F1 micro cal. > 0,01 ni hausse FP incompatible avec la précision micro |
 | 4 | II.4 Réglage ASL fin (1–2 variantes, sur la référence alors courante) | 1–2 | ~28-30 min l'unité | Garder si macro val puis test ≥ référence |
-| — | Total restant au 09/12/2026 | **3–4 runs** | **~2 h 10–2 h 40 de calcul séquentiel**, hors UMAP | Chaque run : entrée EXP-CV-NN avant/après + analyse TP/FP/FN |
+| — | Séquence initiale au 09/12/2026 (re-baselines EXP-CV-14→25 réalisés depuis) | **3–4 runs estimés à l'époque** | **~2 h 10–2 h 40 de calcul séquentiel estimés**, hors UMAP | Chaque run : entrée EXP-CV-NN avant/après + analyse TP/FP/FN |
 
-Chaque étape est indépendante : si une étape échoue (critère non atteint), on revient à la référence précédente et on le consigne comme échec documenté — c'est l'objet du cahier.
+Chaque étape est indépendante : si une étape échoue (critère non atteint), on revient à la référence précédente et on le consigne comme échec documenté. Les estimations de ce tableau sont conservées à titre historique ; les runs réels sont consignés au registre §2 (EXP-CV-14→25).
 
 ### II.7 — Faisabilité sur la machine du projet (évaluation du 08/12/2026)
 
@@ -757,7 +871,7 @@ Chaque étape est indépendante : si une étape échoue (critère non atteint), 
 
 ### Note du 09/12/2026 — Étude de l'état de l'art et plan révisé proposé (non implémenté)
 
-Une étude ciblée sur les plafonds constatés a été menée le 09/12/2026, **sans aucun run ni modification de code** (consigne : ne rien implémenter pour l'instant). Conclusion de cadrage : les réglages ASL (EXP-CV-10/11) et les seuils ne déplacent que le point de fonctionnement ; l'ensemble (EXP-CV-12) a réellement amélioré le classement (+0,016 de macro) mais ses membres actuels sont épuisés (EXP-CV-13) ; le moteur de gains a été l'adaptation du backbone (gelé 0,717 → 1 bloc 0,784 → 4 blocs 0,797), avec l'échec du dégel complet (EXP-CV-08) confondu avec un LR uniforme — facteur non tranché. Leviers identifiés, par espérance décroissante :
+Une étude ciblée sur les plafonds constatés a été menée le 09/12/2026, **sans aucun run ni modification de code**. Conclusion de cadrage : les réglages ASL (EXP-CV-10/11) et les seuils ne déplacent que le point de fonctionnement ; l'ensemble (EXP-CV-12) a réellement amélioré le classement (+0,016 de macro) mais ses membres actuels sont épuisés (EXP-CV-13) ; le moteur de gains a été l'adaptation du backbone (gelé 0,717 → 1 bloc 0,784 → 4 blocs 0,797), avec l'échec du dégel complet (EXP-CV-08) confondu avec un LR uniforme — facteur non tranché. Leviers identifiés, par espérance décroissante :
 
 1. **Tête multi-label à requêtes (Query2Label [10] / ML-Decoder [11])** — aujourd'hui un seul vecteur CLS (768D) alimente un MLP partagé ; chaque genre interrogerait les patch tokens par attention croisée et les requêtes modéliseraient les co-occurrences de genres. État de l'art des têtes multi-label sur MS-COCO, jamais testé ici. Commencer petit (2 couches, d=256, dropout), backbone gelé d'abord.
 2. **Screening de backbones récents en features gelées** (extraction cache unique, même tête) : DINOv3 [12] (successeur de DINOv2, accès/licence des checkpoints à vérifier avant tout), DINOv2 ViT-L/14 (même paradigme, +1024D CLS ; gains L vs B modestes mais réels dans [3]), SigLIP 2 (information différente, plutôt candidat membre d'ensemble). Piège consigné : le gelé DINOv2-B (0,717) était moins bon que ConvNeXt fine-tunée (0,755) — le screening élimine, il ne couronne pas.
@@ -788,4 +902,4 @@ Une étude ciblée sur les plafonds constatés a été menée le 09/12/2026, **s
 
 ---
 
-*Version du 09/12/2026. EXP-CV-05 (II.1) remplacée comme référence par EXP-CV-07 (II.2 phase B, macro test 0,784, tag `v1.2-cv-dinov2-phaseb-exp07`), elle-même remplacée par EXP-CV-09 (4 derniers blocs, macro test 0,797) validée le 09/12/2026 ; tag `v1.3-cv-dinov2-4blocks-exp09`. EXP-CV-08 (dégel complet LR 1e-4) : échec franc (macro test 0,619), revert appliqué, non retenue. EXP-CV-10 (II.4, `gamma_pos=0`) : équivalence (macro test 0,789), écartée, script reverté. EXP-CV-11 (II.4, `gamma_neg=2`) : non concluante (macro test 0,785), revert appliqué — le budget II.4 ASL est clos sans gain. EXP-CV-12 (§II.6, ensemble EXP-CV-07+EXP-CV-09) : **concluante aux critères figés** (macro test 0,813 ≥ 0,802 ; F1 micro cal. 0,405 ≥ 0,373), **validée le 09/12/2026 — nouvelle référence** ; tag `v1.4-cv-ensemble-exp12`. EXP-CV-13 (extension à 3 avec EXP-CV-05 ConvNeXt à poids égal) : équivalence (macro test 0,814, F1 micro cal. en recul 0,382), écartée le 09/12/2026, script reverté. Référence courante : ensemble EXP-CV-07+EXP-CV-09 (meilleur modèle unique : EXP-CV-09). Précision du 09/12/2026 : les labels actuels sont ceux des artistes (par groupe, toutes les pochettes du groupe) ; des genres par pochette sont attendus sous quelques jours et imposeront une re-baseline avant les leviers du plan révisé. Étude de l'état de l'art du 09/12/2026 consignée en fin de Partie II (tête Q2L/ML-Decoder, screening DINOv3/ViT-L/SigLIP 2, dégel complet LLRD, résolution gelée) — non implémentée.* 
+*Version du 14/12/2026. Suite de références sur l'ancien `dataset_ml` : EXP-CV-05 (II.1) → EXP-CV-07 (phase B, 0,784, tag `v1.2-cv-dinov2-phaseb-exp07`) → EXP-CV-09 (4 blocs, 0,797, tag `v1.3-cv-dinov2-4blocks-exp09`) → EXP-CV-12 (ensemble 07+09, 0,813 / 0,405, tag `v1.4-cv-ensemble-exp12`), validée le 09/12/2026 ; EXP-CV-13 (extension à 3 avec ConvNeXt 05) : équivalence (0,814 / 0,382), écartée. EXP-CV-08 (dégel complet LR 1e-4) : échec franc (0,619), non retenue ; EXP-CV-10 (`gamma_pos=0`) et EXP-CV-11 (`gamma_neg=2`) : budget II.4 clos sans gain. Re-baselines du 10/12/2026 : EXP-CV-14→17 sur `dataset_ml` enrichi (14 217 pochettes, 25 genres, labels par artiste) — **référence globale : ensemble EXP-CV-17 (0,817 / 0,436)** ; EXP-CV-18→21 sur `dataset_discogs_cleaned` (13 033 pochettes, 20 genres, labels par pochette Discogs) — référence interne : EXP-CV-21 (0,811 / 0,408). Re-baselines du 14/12/2026 : EXP-CV-22→25 sur `dataset_hybrid` (14 139 pochettes présentes, 20 genres, labels hybrides Discogs/Metal Archives) — référence interne : EXP-CV-25 (0,799 / 0,425), sous la référence globale EXP-CV-17 en macro et F1 micro calibré. Les ensembles ne sont pas directement comparables entre eux (définitions de labels et splits différents). Étude de l'état de l'art du 09/12/2026 consignée en fin de Partie II (tête Q2L/ML-Decoder, screening DINOv3/ViT-L/SigLIP 2, dégel complet LLRD, résolution gelée) — non implémentée.*
