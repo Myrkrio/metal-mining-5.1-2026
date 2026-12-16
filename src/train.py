@@ -1,5 +1,5 @@
 """
-Entraînement ConvNeXt-Base (EXP-CV-03/04/05, puis re-baselines EXP-CV-14/18).
+Entraînement ConvNeXt-Base (EXP-CV-03/04/05, puis re-baselines EXP-CV-14/18/22).
 
 Protocole (voir les entrées correspondantes de `CAHIER_DE_RECHERCHE.md`) :
 linear probing de la tête pendant les époques 1-3 (LR 1e-4), puis dégel
@@ -11,7 +11,7 @@ La fonction de perte est sélectionnable en tête de `train_model` :
 ``"asymmetric"`` (par défaut, `AsymmetricLoss`), ``"bce"`` ou
 ``"bce_pos_weight"`` (BCE pondérée adoucie, utilitaire `compute_pos_weights`).
 Le dataset est fixé par le chemin ``json_path`` passé à `get_dataloaders`
-(actuellement le dataset Discogs nettoyé) : changer de définition de labels
+(actuellement le dataset hybride) : changer de définition de labels
 revient à changer cette seule chaîne, le corps du protocole restant identique.
 
 Lancement depuis la racine du dépôt (``src/`` n'est pas un package) :
@@ -79,7 +79,7 @@ def train_model():
 
     print("Chargement des donnees (Split 80/10/10)...")
     train_ds, val_ds, test_ds, all_genres = get_dataloaders(
-        json_path="data/dataset_discogs_cleaned.json", batch_size=batch_size
+        json_path="data/dataset_hybrid.json", batch_size=batch_size
     )
 
     # EXP-CV-05 : workers train 2 -> 4 pour absorber les augmentations PIL (infra, pas une variable modele).

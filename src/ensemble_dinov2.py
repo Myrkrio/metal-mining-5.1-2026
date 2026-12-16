@@ -2,7 +2,8 @@
 
 Premier usage : EXP-CV-12 (moyenne EXP-CV-07 + EXP-CV-09 sur l'ancien
 ``dataset_ml``). Le script a ensuite été réutilisé tel quel pour EXP-CV-17
-(dataset enrichi) et EXP-CV-21 (dataset Discogs) : entre deux usages, seules
+(dataset enrichi), EXP-CV-21 (dataset Discogs) et EXP-CV-25 (dataset hybride) :
+entre deux usages, seules
 les chaînes de chemin changent — liste ``MEMBERS`` (nom, checkpoint, seuils
 propres de chaque membre), ``json_path`` du dataset et ``--out-dir`` par
 défaut — le corps du calcul reste inchangé.
@@ -35,14 +36,14 @@ from models import get_model
 
 MEMBERS = [
     (
-        "EXP-CV-19 (bloc 12, dataset_discogs)",
-        "archives/2026_12_10_results_dinov2_phaseb_discogs/best_model_dinov2_phaseb.pth",
-        "archives/2026_12_10_results_dinov2_phaseb_discogs/best_thresholds.json",
+        "EXP-CV-23 (bloc 12, dataset_hybrid)",
+        "archives/2026_12_14_results_dinov2_phaseb_hybrid/best_model_dinov2_phaseb.pth",
+        "archives/2026_12_14_results_dinov2_phaseb_hybrid/best_thresholds.json",
     ),
     (
-        "EXP-CV-20 (4 blocs, dataset_discogs)",
-        "archives/2026_12_10_results_dinov2_4blocks_discogs/best_model_dinov2_4blocks.pth",
-        "archives/2026_12_10_results_dinov2_4blocks_discogs/best_thresholds.json",
+        "EXP-CV-24 (4 blocs, dataset_hybrid)",
+        "archives/2026_12_14_results_dinov2_4blocks_hybrid/best_model_dinov2_4blocks.pth",
+        "archives/2026_12_14_results_dinov2_4blocks_hybrid/best_thresholds.json",
     ),
 ]
 
@@ -111,7 +112,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--out-dir",
-        default="archives/2026_12_10_results_dinov2_ensemble_discogs",
+        default="archives/2026_12_14_results_dinov2_ensemble_hybrid",
     )
     args = parser.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -125,7 +126,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     out(f"Utilisation du peripherique : {device}")
     _, val_ds, test_ds, genres = get_dataloaders(
-        json_path="data/dataset_discogs_cleaned.json", batch_size=32
+        json_path="data/dataset_hybrid.json", batch_size=32
     )
     val_loader = DataLoader(val_ds, batch_size=32, shuffle=False, num_workers=2)
     test_loader = DataLoader(test_ds, batch_size=32, shuffle=False, num_workers=2)
@@ -161,19 +162,14 @@ def main():
     ))
     for mode, t in [("fixe 0.50", 0.5), ("calibre", ens_thr[None, :])]:
         out(fmt_stats(mode, stats(ens_test, y_test, t)))
-    out("F1 fixe  micro=%.3f macro=%.3f weighted=%.3f samples=%.3f" % (
-        f1_score(y_test, (ens_test >= 0.5).astype(int), average="micro", zero_division=0),
-        f1_score(y_test, (ens_test >= 0.5).astype(int), average="macro", zero_division=0),
-        f1_score(y_test, (ens_test >= 0.5).astype(int), average="weighted", zero_division=0),
-        f1_score(y_test, (ens_test >= 0.5).astype(int), average="samples", zero_division=0),
-    ))
+    ens_pred_fix = (ens_test >= 0.5).astype(int)
     ens_pred_cal = (ens_test >= ens_thr[None, :]).astype(int)
-    out("F1 calibre micro=%.3f macro=%.3f weighted=%.3f samples=%.3f" % (
-        f1_score(y_test, ens_pred_cal, average="micro", zero_division=0),
-        f1_score(y_test, ens_pred_cal, average="macro", zero_division=0),
-        f1_score(y_test, ens_pred_cal, average="weighted", zero_division=0),
-        f1_score(y_test, ens_pred_cal, average="samples", zero_division=0),
-    ))
+    for mode_label, pred in (("F1 fixe", ens_pred_fix), ("F1 calibre", ens_pred_cal)):
+        f1s = [
+            precision_recall_fscore_support(y_test, pred, average=avg, zero_division=0)[2]
+            for avg in ("micro", "macro", "weighted", "samples")
+        ]
+        out("%s micro=%.3f macro=%.3f weighted=%.3f samples=%.3f" % (mode_label, *f1s))
 
     out("")
     out("=== MEMBRES SEULS (meme session) ===")

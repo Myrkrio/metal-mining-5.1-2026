@@ -15,9 +15,11 @@ Rôle de ce module :
 
 Point d'entrée utilisé par les scripts d'entraînement et d'évaluation :
 ``get_dataloaders(json_path, batch_size)``. Le dataset par défaut est
-``data/dataset_discogs_cleaned.json`` (configuration courante de la branche) ;
-les expériences sur les autres définitions de labels passent explicitement
-un autre chemin (par exemple ``data/dataset_ml.json``).
+``data/dataset_hybrid.json`` (configuration courante de la branche ;
+le fichier contient 172 pochettes absentes du disque, écartées par le
+filtre ci-dessous) ; les expériences sur les autres définitions de labels
+passent explicitement un autre chemin (par exemple
+``data/dataset_discogs_cleaned.json``).
 
 Transformations (voir `get_dataloaders`) :
 - train : padding carré, crop aléatoire doux, jitter couleur et petite
@@ -173,7 +175,7 @@ class MetalCoverDataset(Dataset):
         return image, target_vector
 
 
-def get_dataloaders(json_path="data/dataset_discogs_cleaned.json", batch_size=32):
+def get_dataloaders(json_path="data/dataset_hybrid.json", batch_size=32):
     """Construit les Datasets train/val/test et la liste des genres.
 
     Retourne ``(train_ds, val_ds, test_ds, all_genres)`` où ``all_genres``
