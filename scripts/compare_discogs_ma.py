@@ -18,6 +18,10 @@ def load_json(path: Path):
         return json.load(f)
 
 
+def format_percentage(numerator: int, denominator: int) -> str:
+    return f"{numerator / denominator:.1%}" if denominator else "0.0%"
+
+
 def main() -> None:
     discogs_raw = load_json(DISCOGS_RAW_PATH)
     discogs_cleaned = load_json(DISCOGS_CLEANED_PATH)
@@ -60,7 +64,8 @@ def main() -> None:
             overlap_count += 1
         if d_set == ma_set:
             exact_match_count += 1
-        jaccard_scores.append(len(d_set & ma_set) / len(d_set | ma_set))
+        union_size = len(d_set | ma_set)
+        jaccard_scores.append(len(d_set & ma_set) / union_size if union_size else 0.0)
 
         band_discogs_sets.setdefault(ma_item["band"], []).append(
             (ma_item["album"], sorted(d_set), sorted(ma_set))
@@ -71,15 +76,16 @@ def main() -> None:
     print("=== 1. COUVERTURE & QUALITÉ SÉMANTIQUE DISCOGS ===")
     print(f"Total pochettes (dataset_ml)          : {total_ma}")
     print(f"Total pochettes (discogs_cleaned)     : {len(discogs_cleaned)}")
-    print(f"Fiches trouvées sur Discogs           : {found_on_discogs} ({found_on_discogs / total_ma:.1%})")
+    print(f"Fiches trouvées sur Discogs           : {found_on_discogs} ({format_percentage(found_on_discogs, total_ma)})")
     print(f"Fiches sans aucun 'style'             : {empty_raw_styles}")
-    print(f"Albums exploitables communs           : {valid_common} ({valid_common / total_ma:.1%})")
-    print(f"Albums réduits au seul tag 'Heavy'    : {only_heavy_discogs} ({only_heavy_discogs / valid_common:.1%})")
+    print(f"Albums exploitables communs           : {valid_common} ({format_percentage(valid_common, total_ma)})")
+    print(f"Albums réduits au seul tag 'Heavy'    : {only_heavy_discogs} ({format_percentage(only_heavy_discogs, valid_common)})")
 
     print("\n=== 2. COMPARAISON AVEC METAL ARCHIVES (sur les albums communs) ===")
-    print(f"Au moins 1 genre commun               : {overlap_count}/{valid_common} ({overlap_count / valid_common:.1%})")
-    print(f"Ensemble de genres strictement égal   : {exact_match_count}/{valid_common} ({exact_match_count / valid_common:.1%})")
-    print(f"Similarité de Jaccard moyenne         : {sum(jaccard_scores) / len(jaccard_scores):.3f}")
+    print(f"Au moins 1 genre commun               : {overlap_count}/{valid_common} ({format_percentage(overlap_count, valid_common)})")
+    print(f"Ensemble de genres strictement égal   : {exact_match_count}/{valid_common} ({format_percentage(exact_match_count, valid_common)})")
+    mean_jaccard = f"{sum(jaccard_scores) / len(jaccard_scores):.3f}" if jaccard_scores else "N/A"
+    print(f"Similarité de Jaccard moyenne         : {mean_jaccard}")
 
     print("\n=== 3. TOP 15 STYLES BRUTS REJETÉS PAR LE NETTOYAGE ===")
     all_raw_styles = [

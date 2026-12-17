@@ -108,6 +108,10 @@ def generate_ml_dataset_from_covers(
         print(f"  {src:<15} -> {dst if dst else 'SUPPRIMÉ'}")
 
 
+    parent = os.path.dirname(output_json_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
     with open(output_json_path, "w", encoding="utf-8") as f:
         json.dump(ml_dataset, f, indent=4, ensure_ascii=False)
 
