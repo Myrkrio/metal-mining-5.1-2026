@@ -20,4 +20,13 @@ data/dataset_discogs_cleaned.json
 results/*
 archives/*
 
+# Model artifacts, archives, and temporary logs
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.zip
+*.tar.gz
+*.log
+
 AGENTS.md

@@ -1,7 +1,7 @@
 # PAO Metal Mining
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python runtime observed: 3.14](<https://img.shields.io/badge/Python-3.14%20(observed)-yellow>)](https://www.python.org/downloads/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-%23F7931E.svg?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/)
 [![Pandas](https://img.shields.io/badge/pandas-%23150458.svg?logo=pandas&logoColor=white)](https://pandas.pydata.org/)
 
@@ -9,162 +9,239 @@ Large-scale analysis of heavy metal music through Natural Language Processing (N
 
 **Note:** "PAO" is a French acronym for "Projet d'Approfondissement et d'Ouverture" (Deepening and Opening Project), a school project at [INSA Rouen Normandie](https://www.insa-rouen.fr/en).
 
+> The Python 3.14 badge reports the runtime observed in the local audit environment only. Full ML dependency compatibility with Python 3.14 has not been verified.
+
 ## Objective
 
 - **NLP & Lyrics Analysis (initial project):** Examine vocabulary, themes, emotions, and stylistic evolution of metal music through a large corpus of lyrics.
-- **Album Cover Classification (2026 extension):** Build a clean multi-label dataset of metal album covers (10,645 covers across 22 normalized genres) and train computer vision models to predict musical genres from cover artwork.
+- **Album Cover Classification (2026 extension):** Prepare album-cover datasets with multi-label genre annotations and train computer-vision models to predict musical genres from cover artwork.
 
 ## Project Structure
 
-The project is organized into modular packages:
-
 ### `data_collection/`
 
-- **`scraper.py`** : Distributed scraping of lyrics via DarkLyrics (quarter system for parallel work)
-- **`metallum_webscraper.py`** : Scraping of musical genres via Metal Archives (Selenium)
-- **`merge_progress_files.py`** : Merging of progress files and automatic language detection
-- **`recalculate_languages.py`** : Language detection recalculation utilities
-- **`dataset_ml.py`** : Matching album covers with artists, merging minority genres (`<= Southern`), and generating `dataset_ml.json`
+- **`scraper.py`**: Distributed scraping of lyrics via DarkLyrics (quarter system for parallel work).
+- **`metallum_webscraper.py`**: Scraping of musical genres via Metal Archives (Selenium).
+- **`scrap_band.py`**: Metal Archives band/genre scraping utility.
+- **`scrap_cover.py`** and **`enrich_covers.py`**: Cover retrieval and enrichment helpers. These scripts may use a browser or network; they are not part of the offline dataset-generation steps below.
+- **`merge_progress_files.py`**: Merging of lyrics progress files and automatic language detection.
+- **`recalculate_languages.py`**: Language detection recalculation utility.
+- **`dataset_ml.py`**: Matches local covers with cleaned Metal Archives genres and writes `data/dataset_ml.json`.
+- **`discogs_scraper.py`**: Retrieves album metadata from Discogs; reads `DISCOGS_TOKEN` from `.env` and uses the network.
+- **`discogs_dataset.py`**: Builds the Discogs-labelled cover dataset from `data/discogs_raw.json`.
+- **`hybrid_dataset.py`**: Gives Discogs labels priority per album and falls back to Metal Archives labels.
 
 ### `data_loading/`
 
-- **`dataset_loader.py`** : Loading and parsing of the main dataset JSON file
-- **`filters.py`** : Data filtering functions (language, genre, etc.)
+- **`dataset_loader.py`**: Loading and parsing of the historical lyrics dataset.
+- **`filters.py`**: Data filtering functions (language, genre, etc.).
+- **`covers_loader.py`**: Locates available cover images for historical analysis.
 
 ### `metrics/`
 
-- **`song_metrics.py`** : Main function for computing all song-level metrics
-- **`swear_words.py`** : Swear word ratio calculation
-- **`readability.py`** : Coleman–Liau Readability Index computation
-- **`metalness.py`** : Metalness metric (word specificity to Metal vs Non-Metal corpus)
-- **`metallitude.py`** : Metallitude metric (cross TF-IDF)
-- **`sentiment.py`** : Sentiment analysis using VADER
+- **`song_metrics.py`**: Main function for computing song-level metrics.
+- **`swear_words.py`**: Swear word ratio calculation.
+- **`readability.py`**: Coleman–Liau Readability Index computation.
+- **`metalness.py`**: Metalness metric (word specificity to Metal vs Non-Metal corpus).
+- **`metallitude.py`**: Metallitude metric (cross TF-IDF).
+- **`sentiment.py`**: Sentiment analysis using VADER.
 
 ### `clustering/`
 
-- **`artists_tf_idf.py`** : TF-IDF vectorization for artists
-- **`albums_tf_idf.py`** : TF-IDF vectorization for albums
-- **`clustering_MRSW.py`** : Clustering based on Metalness, Readability, Swear words
-- **`albums_clustering.py`** : Album-level clustering analysis
-- **`cluster_labeling.py`** : Automatic cluster labeling and interpretation
+- **`artists_tf_idf.py`** and **`albums_tf_idf.py`**: TF-IDF vectorization for artists and albums.
+- **`clustering_MRSW.py`**: Clustering based on Metalness, Readability, and Swear words.
+- **`albums_clustering.py`**: Album-level clustering analysis.
+- **`cluster_labeling.py`**: Automatic cluster labeling and interpretation.
 
 ### `visualization/`
 
-- **`metrics_plots.py`** : General metric visualization functions
-- **`sentiment_plots.py`** : Sentiment analysis visualizations
-- **`wordcloud.py`** : Word cloud generation
-- **`distribution.py`** : Genre distribution, multi-label count, and co-occurrence matrix plots
+- **`metrics_plots.py`**: General metric visualization functions.
+- **`sentiment_plots.py`**: Sentiment analysis visualizations.
+- **`wordcloud.py`**: Word cloud generation.
+- **`distribution.py`**: Historical lyrics distributions and 2026 genre distribution/co-occurrence plots.
 
 ### `aggregation/`
 
-- **`aggregation.py`** : Aggregation functions (by artist, by year, etc.)
+- **`aggregation.py`**: Aggregation functions (by artist, by year, etc.).
 
 ### `scripts/`
 
-Main analysis and data processing scripts:
-
-- **`metrics_analysis.py`** : Swear words, readability, and "stupidity curve" analysis
-- **`sentiment_analysis.py`** : Sentiment analysis and emotional valence
-- **`metalness_computation.py`** : Metalness metric computation
-- **`metallitude_computation.py`** : Metallitude metric computation
-- **`dataset_distribution.py`** : Lyrics dataset statistics and distribution analysis
-- **`top_romanian_artists.py`** : Analysis of Romanian metal artists
-- **`clean_genres.py`** : Genre taxonomy cleaning utility (normalizes raw labels into 32 root genres)
-- **`genres_distribution.py`** : Genre distribution and co-occurrence statistics and plots
+- **`metrics_analysis.py`**: Swear words, readability, and "stupidity curve" analysis.
+- **`sentiment_analysis.py`**: Sentiment analysis and emotional valence.
+- **`metalness_computation.py`** and **`metallitude_computation.py`**: NLP metric computation.
+- **`dataset_distribution.py`** and **`covers_distribution.py`**: Historical dataset and cover distribution analyses.
+- **`top_romanian_artists.py`**: Analysis of Romanian metal artists.
+- **`clean_genres.py`**: Metal Archives genre normalization.
+- **`compare_discogs_ma.py`**: Comparison of Discogs and Metal Archives coverage and labels.
+- **`genres_distribution.py`**: Genre distribution and co-occurrence statistics and plots.
 
 ### `utils/`
 
-- **`metalness_loader.py`** : Loading precomputed metalness data
-- **`extract_top_bands.py`** : Utility for extracting top bands from dataset
-- **`genres_processing.py`** : Genre normalization rules and automated co-occurrence-based rare genre merging
+- **`metalness_loader.py`**: Loading precomputed Metalness data.
+- **`covers_processing.py`**: Cover distribution helpers.
+- **`extract_top_bands.py`**: Extracts bands for the Metal Archives scraper.
+- **`genres_processing.py`**: Genre normalization, statistics, and co-occurrence-based rare-genre merging.
 
 ### `resources/`
 
-- **`swear_words_eng.txt`** : English swear words dictionary for profanity ratio
-- **`stopwords_eng.txt`** : English stopwords list for text filtering
-- **`vader_lexicon.txt`** : VADER sentiment lexicon
+- **`stopwords_eng.txt`**: English stopword list used for NLP text filtering.
+- **`swear_words_eng.txt`**: English profanity vocabulary used to calculate swear-word ratios.
+- **`vader_lexicon.txt`**: VADER sentiment lexicon used for sentiment analysis.
 
-### Data & Output Files
+### `src/` — Multi-label image classification
 
-**Tracked in Git:**
-- **`data/dataset.json`** : Main dataset with lyrics, metadata, and detected language (initial NLP project)
-- **`data/artists_list.json`** : List of artists for scraping
-- **`cache/`** : Cached intermediate data files (hedonometer, non-metal lyrics)
-- **`outputs/genres/`** : Final genre distribution and co-occurrence plots (`genres_distribution.png`, `genres_per_cover.png`, `genres_cooccurrence_pct.png`)
-- **`output_data/`** : Generated NLP output files (cluster labels, metrics, word rankings)
-- **`output_pics/`** : Generated NLP visualization images
+The 2026 ML code includes ConvNeXt, DINOv2, and ResNet model options. Key modules are `dataset.py`, `models.py`, `train.py`, `train_dinov2.py`, `train_dinov2_4blocks.py`, `train_dinov2_phaseb.py`, `evaluate.py`, `ensemble_dinov2.py`, `asymmetric_loss_multi.py`, `tsne_embeddings.py`, `umap_embeddings.py`, and `matrice.py`. Training/evaluation scripts operate on local datasets and checkpoints; consult [CAHIER_DE_RECHERCHE.md](CAHIER_DE_RECHERCHE.md) for experiment protocols and metrics. `dataset.py`, `train.py`, the three `train_dinov2*.py` scripts, `evaluate.py`, and `ensemble_dinov2.py` default to `data/dataset_hybrid.json`; `umap_embeddings.py`, `tsne_embeddings.py`, and `matrice.py` default to `data/dataset_ml.json`. `evaluate.py`, `umap_embeddings.py`, `tsne_embeddings.py`, and `matrice.py` use `./results/best_model.pth` and ConvNeXt-base by default (fixed in the latter two); evaluating DINOv2 with `evaluate.py` requires a matching checkpoint path and explicit `architecture`.
 
-**Local only (ignored by `.gitignore` due to Git LFS storage limits):**
-- **`data/bands_genres.json`** : Raw musical genres by band from Metal Archives (8,860 bands — shared offline within the team)
-- **`data/covers/`** : Album cover images directory (shared offline within the team)
-- **`data/bands_genres_cleaned.json`** : Normalized genres (32 root genres, generated locally)
-- **`data/dataset_ml.json`** : Final multi-label image dataset (10,645 covers across 22 genres, generated locally)
+## Current Data Snapshot (2026)
+
+The counts below describe the local files inspected for this README update. They can differ from archived experiment snapshots.
+
+| File                                | Current observed contents                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `data/bands_genres.json`            | 8,860 raw band entries.                                                                                                     |
+| `data/bands_genres_cleaned.json`    | 6,699 bands and 28 distinct normalized genres.                                                                              |
+| `data/dataset_ml.json`              | 14,254 covers and 23 genres; rare genres merged/removed by `merge_rare_genres` with `min_samples=45` and `min_ratio=0.004`. |
+| `data/dataset_discogs_cleaned.json` | 12,913 covers and 20 genres.                                                                                                |
+| `data/dataset_hybrid.json`          | 14,311 covers and 20 genres: Discogs priority for 12,913 entries and Metal Archives fallback for 1,398 entries.             |
+
+**Archived experiment snapshots:** `CAHIER_DE_RECHERCHE.md` records slightly different snapshots or local cover availability: enriched `dataset_ml` at 14,217 covers/25 genres for EXP-CV-14→17; `dataset_discogs_cleaned` at 13,033/20 for EXP-CV-18→21; and `dataset_hybrid` at 14,311 entries/20 genres, with 14,139 covers present and 172 Metal Archives entries without a cover, for EXP-CV-22→25 (see `CAHIER_DE_RECHERCHE.md`, summary and experiment log). These are historical experiment figures, not the current local-file counts above.
+
+## Data and Output Files
+
+### Tracked in standard Git
+
+- Project code, documentation, resources, and `outputs/` figures.
+- `outputs/1.png` through `outputs/46.png` are the historical figures referenced by `REPORT.md`.
+- `outputs/genres/`, `outputs/discogs/`, and `outputs/hybrid/` contain three distribution/co-occurrence plots per dataset.
+- **`data/dataset_hybrid.json` is currently tracked as a regular JSON file in this repository.** Whether it should remain tracked in Git or move to local-only/Nuage storage is to be confirmed by the team.
+
+### Tracked with Git LFS
+
+The following tracked paths are LFS pointers in the inspected checkout. Install/configure `git-lfs` and retrieve the real payloads before using them:
+
+- `data/dataset.json`
+- `data/artists_list.json`
+- `cache/hedonometer.csv`
+- `cache/non_metal_lyrics.csv`
+
+### Local only / ignored by Git
+
+- `data/covers/`
+- `data/bands_genres.json`
+- `data/bands_genres_cleaned.json`
+- `data/dataset_ml.json`
+- `data/discogs_raw.json`
+- `data/dataset_discogs_cleaned.json`
+- `results/`, `archives/`, and `.env`
+
+The current checkout does not contain `results/` or `archives/`. Keep local tokens, datasets, and model weights out of standard Git unless the team explicitly decides otherwise.
+
+### Offline / External Storage (Nuage)
+
+**Storage location:** [TODO: insert Nuage link]
+
+Host the local-only datasets and cover images listed above, archived model weights/checkpoints, and (if needed) backups of large Git LFS payloads. **TODO:** confirm the Nuage location, access permissions, and the authoritative versions before the handover.
 
 ## Installation
 
-Install required dependencies:
+Install the dependencies listed for the data/NLP workflows:
 
 ```bash
-pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
+```
+
+`requirements.txt` does **not** contain the ML dependencies `torch`, `torchvision`, or `transformers`. `iterative-stratification` is optional in `src/dataset.py` (a fallback split is used if it is unavailable); `plotly` is optional for interactive 3D UMAP output. Choose compatible versions for the target Python/CUDA environment before installing them. The audited local runtime is Python 3.14 (`python3` / `.venv`); complete ML compatibility with Python 3.14 has not been verified.
+
+Before starting an ML training script, create its checkpoint output directory:
+
+```bash
+mkdir -p results
 ```
 
 ## Usage
 
-### 1. Local Dataset Generation (Album Cover Classification)
+Run data commands from the repository root. The builders use local files; the Discogs scraper is a separate network step.
 
-After placing `data/bands_genres.json` and `data/covers/` in the `data/` directory, generate the cleaned genre mappings and ML dataset locally:
+### Discogs scraping prerequisite
+
+`data_collection/discogs_dataset.py` requires `data/covers/` and `data/discogs_raw.json`. If the raw Discogs file is not available locally, create `.env` from `.env.example`, set `DISCOGS_TOKEN`, then run this scraper separately. It checks the Discogs API and makes network requests:
 
 ```bash
-# 1. Normalize raw genres into 32 root genres
-python ./scripts/clean_genres.py
-
-# 2. Match covers with artists and merge rare genres (<= Southern) into 22 final classes
-python ./data_collection/dataset_ml.py
-
-# 3. (Optional) Regenerate genre distribution and co-occurrence plots in outputs/genres/
-python ./scripts/genres_distribution.py
+python3 data_collection/discogs_scraper.py --cache data/discogs_raw.json
 ```
 
-### 2. NLP Lyrics Analysis Scripts
+Do not run the scraper when working offline or without the required authorization.
 
-Run the lyrics analysis scripts from the project root:
+### Dataset generation and analysis order
+
+Required local inputs include `data/covers/`, `data/bands_genres.json`, and `data/discogs_raw.json` (the last may be produced by the separate scraper step above).
+
+```bash
+# 1. Normalize raw Metal Archives genres
+python3 scripts/clean_genres.py
+
+# 2. Match covers and merge rare genres
+python3 data_collection/dataset_ml.py
+
+# 3. Build the cleaned Discogs-labelled dataset
+python3 data_collection/discogs_dataset.py
+
+# 4. Build the hybrid dataset (Discogs priority, Metal Archives fallback)
+python3 data_collection/hybrid_dataset.py
+
+# 5. Compare Discogs and Metal Archives datasets
+python3 scripts/compare_discogs_ma.py
+
+# 6. Generate plots for each dataset (input and output are selectable)
+python3 scripts/genres_distribution.py -i data/dataset_ml.json -o outputs/genres
+python3 scripts/genres_distribution.py -i data/dataset_discogs_cleaned.json -o outputs/discogs
+python3 scripts/genres_distribution.py -i data/dataset_hybrid.json -o outputs/hybrid
+```
+
+The hybrid generator gives Discogs precedence for a cover and uses Metal Archives as fallback. The comparison script reads the three local MA/Discogs JSON datasets. `dataset_ml.py`, `discogs_dataset.py`, `hybrid_dataset.py`, and `compare_discogs_ma.py` do not support CLI configuration and are intended to run from the repository root.
+
+### `--help` behavior
+
+Only `scripts/clean_genres.py` and `scripts/genres_distribution.py` support `--help` without running their processing. `data_collection/dataset_ml.py`, `data_collection/discogs_dataset.py`, `data_collection/hybrid_dataset.py`, `scripts/compare_discogs_ma.py`, and `src/evaluate.py` call their processing entrypoints directly and do not parse command-line arguments; do not use `--help` with them as a safety check.
+
+### NLP lyrics analysis scripts
+
+Run the historical lyrics scripts from the repository root. They require the historical dataset and relevant resources to be available.
 
 ```bash
 # Metrics analysis (swear words, readability)
-python scripts/metrics_analysis.py [--json data/dataset.json] [--sample N]
+python3 scripts/metrics_analysis.py [--json data/dataset.json] [--sample N]
 
 # Sentiment analysis
-python scripts/sentiment_analysis.py
+python3 scripts/sentiment_analysis.py
 
 # Metalness computation
-python scripts/metalness_computation.py
+python3 scripts/metalness_computation.py
 
 # Metallitude computation
-python scripts/metallitude_computation.py
+python3 scripts/metallitude_computation.py
 ```
-
-Most scripts support command-line arguments for customizing input paths and parameters. Use `--help` for detailed options.
 
 ## Main Metrics (NLP)
 
-1. **Swear word ratio** : Proportion of profane words
-2. **Coleman–Liau Readability Index** : Text complexity
-3. **Metalness** : Specificity of a word to the Metal corpus vs Non-Metal (log-ratio + sigmoid)
-4. **Metallitude** : Cross TF-IDF (TF on Metal, IDF on Non-Metal)
+1. **Swear word ratio**: Proportion of profane words.
+2. **Coleman–Liau Readability Index**: Text complexity.
+3. **Metalness**: Specificity of a word to the Metal corpus vs Non-Metal (log-ratio + sigmoid).
+4. **Metallitude**: Cross TF-IDF (TF on Metal, IDF on Non-Metal).
 
-## Key Results
+## Key Results (historical NLP project)
 
-- Clear distinction between "extreme" metal (Death/Black) and "melodic" metal (Power/Heavy) via multivariate clustering
-- Inverse correlation between Metallitude and Happiness (emotional valence)
-- Temporal evolution of vocabulary and profanity since the 1970s
+- Clear distinction between "extreme" metal (Death/Black) and "melodic" metal (Power/Heavy) via multivariate clustering.
+- Inverse correlation between Metallitude and Happiness (emotional valence).
+- Temporal evolution of vocabulary and profanity since the 1970s.
 
 ## Detailed Documentation
 
-For complete details on the initial NLP methodology, results, visualizations, and conclusions, see **[REPORT.md](REPORT.md)**.
+For the initial NLP methodology, results, visualizations, and conclusions, see **[REPORT.md](REPORT.md)**. For the 2026 CV experiment protocols and metrics, see **[CAHIER_DE_RECHERCHE.md](CAHIER_DE_RECHERCHE.md)**.
 
 ## Credits
 
-- **Album Cover Classification & Genre Taxonomy (2026):** Nathan Levasseur & Yohann Guenegou
+- **Album Cover Classification & Genre Taxonomy (2026):** Nathan Levasseur & Yohann Guénégou
 - **Initial NLP & Lyrics Analysis (2025):** Rayen, Mathis, Nizar, and Florent
 
 ## Sources
@@ -173,3 +250,4 @@ For complete details on the initial NLP methodology, results, visualizations, an
 - [GitHub - deep-metal](https://github.com/lballore/deep-metal)
 - [The Hedonometer](https://hedonometer.org/words/labMT-en-v2/)
 - [Encyclopaedia Metallum](https://www.metal-archives.com/)
+- [Discogs API](https://www.discogs.com/developers)

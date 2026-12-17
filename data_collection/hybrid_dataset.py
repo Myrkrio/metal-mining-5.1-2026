@@ -31,7 +31,7 @@ def ensure_source_datasets(
             clean_genres_file(bands_raw_path, bands_cleaned_path)
         generate_ml_dataset_from_covers(
             covers_dir=covers_dir,
-            cleaned_genres_path=bands_cleaned_path,
+            genres_json_path=bands_cleaned_path,
             output_json_path=dataset_ml_path,
         )
 
@@ -126,14 +126,17 @@ def generate_hybrid_dataset(
     print(f"Covers ignorées (absentes des 2)     : {ignored_no_source}")
     print(f"Covers supprimées (genres rares)     : {merge_report['dropped_covers']}")
     print(f"Covers finales retenues              : {len(hybrid_dataset)}")
-    print(
-        f"  - Source Discogs (par album)       : {source_counts['discogs']} "
-        f"({source_counts['discogs'] / len(hybrid_dataset):.1%})"
-    )
-    print(
-        f"  - Fallback Metal Archives (groupe) : {source_counts['metal_archives']} "
-        f"({source_counts['metal_archives'] / len(hybrid_dataset):.1%})"
-    )
+    if hybrid_dataset:
+        print(
+            f"  - Source Discogs (par album)       : {source_counts['discogs']} "
+            f"({source_counts['discogs'] / len(hybrid_dataset):.1%})"
+        )
+        print(
+            f"  - Fallback Metal Archives (groupe) : {source_counts['metal_archives']} "
+            f"({source_counts['metal_archives'] / len(hybrid_dataset):.1%})"
+        )
+    else:
+        print("Répartition des sources indisponible : le dataset hybride est vide.")
 
     print(f"\n=== TRAITEMENT DES GENRES RARES (seuil = {merge_report['threshold']} covers) ===")
     if not merge_report["mapping"]:
