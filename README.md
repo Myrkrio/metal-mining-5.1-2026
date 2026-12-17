@@ -138,9 +138,9 @@ The current checkout does not contain `results/` or `archives/`. Keep local toke
 
 ### Offline / External Storage (Nuage)
 
-**Storage location:** [TODO: insert Nuage link]
+**Storage location:** [Nuage link](https://nuage.insa-rouen.fr/index.php/apps/files/files/37142003?dir=/2026-PAO-Metal-Mining)
 
-Host the local-only datasets and cover images listed above, archived model weights/checkpoints, and (if needed) backups of large Git LFS payloads. **TODO:** confirm the Nuage location, access permissions, and the authoritative versions before the handover.
+Host the local-only datasets and cover images listed above, archived model weights/checkpoints, and (if needed) backups of large Git LFS payloads.
 
 ## Installation
 
@@ -171,6 +171,10 @@ python3 data_collection/discogs_scraper.py --cache data/discogs_raw.json
 ```
 
 Do not run the scraper when working offline or without the required authorization.
+
+### Guided CLI runner
+
+Run `python3 run_pipeline.py` for an interactive local-data workflow, or preview a mode without executing commands with `python3 run_pipeline.py --mode hybrid --dry-run`. Use `--mode ma|discogs|hybrid` for direct selection, `--skip-plots` to omit plots, and `--skip-compare` to omit the hybrid comparison. The optional `--ml` stage defaults to `none` and requires separate confirmation for real evaluation or training. The runner never launches network scrapers and reports missing local inputs.
 
 ### Dataset generation and analysis order
 
