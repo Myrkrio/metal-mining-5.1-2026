@@ -13,10 +13,13 @@ readability>=0.3.1
 wordcloud>=1.9.0
 nltk>=3.8.0
 
-# Web scraping
+# Web scraping & API
 metalparser
 selenium>=4.15.0
 webdriver-manager>=4.0.0
+requests>=2.31.0
+python-dotenv>=1.0.0
+
 
 # Dependency version constraints to avoid conflicts with botocore and streamlit
 urllib3>=1.25.4,<2.1

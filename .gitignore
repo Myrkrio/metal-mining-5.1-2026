@@ -7,3 +7,26 @@ output_data/
 output_pics/
 *.pyc
 .claude/settings.local.json
+data/covers/
+
+.env
+
+data/bands_genres_cleaned.json
+data/dataset_ml.json
+data/bands_genres.json
+data/discogs_raw.json
+data/dataset_discogs_cleaned.json
+
+results/*
+archives/*
+
+# Model artifacts, archives, and temporary logs
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.zip
+*.tar.gz
+*.log
+
+AGENTS.md
