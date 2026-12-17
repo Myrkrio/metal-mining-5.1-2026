@@ -176,6 +176,8 @@ Do not run the scraper when working offline or without the required authorizatio
 
 Run `python3 run_pipeline.py` for an interactive local-data workflow, or preview a mode without executing commands with `python3 run_pipeline.py --mode hybrid --dry-run`. Use `--mode ma|discogs|hybrid` for direct selection, `--skip-plots` to omit plots, and `--skip-compare` to omit the hybrid comparison. The optional `--ml` stage defaults to `none` and requires separate confirmation for real evaluation or training. The runner never launches network scrapers and reports missing local inputs.
 
+For prerequisites, CLI flags, ML warnings, and exit codes, see the detailed French usage guide in **[GUIDE_RUN_PIPELINE.md](GUIDE_RUN_PIPELINE.md)** (also mirrored on Nuage).
+
 ### Dataset generation and analysis order
 
 Required local inputs include `data/covers/`, `data/bands_genres.json`, and `data/discogs_raw.json` (the last may be produced by the separate scraper step above).
